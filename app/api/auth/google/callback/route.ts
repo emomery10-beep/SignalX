@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { runSync } from '@/lib/sync/engine'
 import { encryptCredentials } from '@/lib/crypto'
+import { saveDriveConnection } from '@/lib/google-drive'
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl
@@ -14,11 +15,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL('/sources?error=google_cancelled', request.url))
   }
 
-  let userId: string, spreadsheetId: string
+  let userId: string, spreadsheetId: string, purpose = ''
   try {
     const decoded = JSON.parse(Buffer.from(state, 'base64url').toString())
     userId = decoded.userId
     spreadsheetId = decoded.spreadsheetId || ''
+    purpose = decoded.purpose || ''
   } catch {
     return NextResponse.redirect(new URL('/sources?error=invalid_state', request.url))
   }
@@ -41,7 +43,23 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL('/sources?error=google_token_failed', request.url))
   }
 
-  const { access_token, refresh_token } = await tokenRes.json()
+  const tokens = await tokenRes.json()
+  const { access_token, refresh_token } = tokens
+
+  // ── Google Drive (expense exports) — separate table, never touches connected_sources ──
+  if (purpose === 'drive') {
+    const back = (q: string) => NextResponse.redirect(new URL(`/intelligence?tab=cfo&sub=expenses&drive=${q}`, request.url))
+    // The state is unsigned, so bind the grant to the person actually signed in.
+    const { data: { user: sessionUser } } = await createClient().auth.getUser()
+    if (!sessionUser || sessionUser.id !== userId) return back('error')
+    // Google lets people untick individual permissions on the consent screen.
+    if (!String(tokens.scope || '').includes('auth/drive.file')) return back('scope')
+    if (!refresh_token) return back('error')
+    const ui = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', { headers: { Authorization: `Bearer ${access_token}` } })
+    const email = ui.ok ? (await ui.json()).email ?? null : null
+    const { error: saveErr } = await saveDriveConnection(userId, email, { access_token, refresh_token })
+    return back(saveErr ? 'error' : 'connected')
+  }
 
   // Get user email for display name
   const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {

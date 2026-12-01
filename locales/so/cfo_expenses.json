@@ -68,5 +68,21 @@
   "cat_equipment": "Qalab",
   "cat_insurance": "Caymis",
   "cat_taxes_fees": "Canshuuro & Khidmado",
-  "cat_other": "Kale"
+  "cat_other": "Kale",
+  "export": "Dhoofi",
+  "export_working": "Waa la shaqeynayaa…",
+  "export_empty": "Wax la dhoofiyo ma jiraan shaandhooyinkan",
+  "export_csv": "Soo deji CSV (xisaabtaan)",
+  "export_pdf": "Soo deji warbixinta PDF",
+  "export_failed": "Faylka lama abuuri karin. Isku day mar kale.",
+  "drive_connect": "Ku xidh Google Drive",
+  "drive_save_csv": "Ku kaydi CSV Google Drive",
+  "drive_save_pdf": "Ku kaydi PDF Google Drive",
+  "drive_connected": "Google Drive waa la xidhay",
+  "drive_connected_as": "Drive: {email}",
+  "drive_disconnect": "Goi",
+  "drive_saved": "Waxaa lagu kaydiyay Google Drive: {name}",
+  "drive_save_failed": "Lagama kaydin karin Google Drive. Isku day mar kale.",
+  "drive_needs_reconnect": "Marinka Google Drive wuu dhammaaday. Mar kale ku xidh.",
+  "drive_scope_missing": "Google Drive lama xidhin: fadlan u ogolow AskBiz inuu faylal ka abuuro Drive-kaaga."
 }

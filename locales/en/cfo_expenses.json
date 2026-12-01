@@ -68,5 +68,21 @@
   "cat_equipment": "Equipment",
   "cat_insurance": "Insurance",
   "cat_taxes_fees": "Taxes & Fees",
-  "cat_other": "Other"
+  "cat_other": "Other",
+  "export": "Export",
+  "export_working": "Working…",
+  "export_empty": "Nothing to export for these filters",
+  "export_csv": "Download CSV (spreadsheet)",
+  "export_pdf": "Download PDF report",
+  "export_failed": "Could not create the export. Try again.",
+  "drive_connect": "Connect Google Drive",
+  "drive_save_csv": "Save CSV to Google Drive",
+  "drive_save_pdf": "Save PDF to Google Drive",
+  "drive_connected": "Google Drive connected",
+  "drive_connected_as": "Drive: {email}",
+  "drive_disconnect": "Disconnect",
+  "drive_saved": "Saved to Google Drive: {name}",
+  "drive_save_failed": "Could not save to Google Drive. Try again.",
+  "drive_needs_reconnect": "Google Drive access ended. Connect it again.",
+  "drive_scope_missing": "Google Drive was not connected: please allow AskBiz to create files in your Drive."
 }

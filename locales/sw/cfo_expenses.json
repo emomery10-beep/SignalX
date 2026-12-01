@@ -68,5 +68,21 @@
   "cat_equipment": "Vifaa vya Kazi",
   "cat_insurance": "Bima",
   "cat_taxes_fees": "Kodi na Ada",
-  "cat_other": "Nyingine"
+  "cat_other": "Nyingine",
+  "export": "Hamisha",
+  "export_working": "Inafanya kazi…",
+  "export_empty": "Hakuna cha kuhamisha kwa vichujio hivi",
+  "export_csv": "Pakua CSV (lahajedwali)",
+  "export_pdf": "Pakua ripoti ya PDF",
+  "export_failed": "Imeshindwa kuunda faili. Jaribu tena.",
+  "drive_connect": "Unganisha Google Drive",
+  "drive_save_csv": "Hifadhi CSV kwenye Google Drive",
+  "drive_save_pdf": "Hifadhi PDF kwenye Google Drive",
+  "drive_connected": "Google Drive imeunganishwa",
+  "drive_connected_as": "Drive: {email}",
+  "drive_disconnect": "Tenganisha",
+  "drive_saved": "Imehifadhiwa kwenye Google Drive: {name}",
+  "drive_save_failed": "Imeshindwa kuhifadhi kwenye Google Drive. Jaribu tena.",
+  "drive_needs_reconnect": "Ruhusa ya Google Drive imeisha. Iunganishe tena.",
+  "drive_scope_missing": "Google Drive haijaunganishwa: tafadhali ruhusu AskBiz kuunda faili kwenye Drive yako."
 }

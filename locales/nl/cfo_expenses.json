@@ -68,5 +68,21 @@
   "cat_equipment": "Apparatuur",
   "cat_insurance": "Verzekering",
   "cat_taxes_fees": "Belastingen & Heffingen",
-  "cat_other": "Overig"
+  "cat_other": "Overig",
+  "export": "Exporteren",
+  "export_working": "Bezig…",
+  "export_empty": "Niets te exporteren met deze filters",
+  "export_csv": "CSV downloaden (spreadsheet)",
+  "export_pdf": "PDF-rapport downloaden",
+  "export_failed": "Export kon niet worden gemaakt. Probeer het opnieuw.",
+  "drive_connect": "Google Drive koppelen",
+  "drive_save_csv": "CSV opslaan in Google Drive",
+  "drive_save_pdf": "PDF opslaan in Google Drive",
+  "drive_connected": "Google Drive gekoppeld",
+  "drive_connected_as": "Drive: {email}",
+  "drive_disconnect": "Ontkoppelen",
+  "drive_saved": "Opgeslagen in Google Drive: {name}",
+  "drive_save_failed": "Opslaan in Google Drive mislukt. Probeer het opnieuw.",
+  "drive_needs_reconnect": "Toegang tot Google Drive is beëindigd. Koppel opnieuw.",
+  "drive_scope_missing": "Google Drive is niet gekoppeld: sta AskBiz toe bestanden in je Drive te maken."
 }

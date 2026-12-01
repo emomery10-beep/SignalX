@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import ReceiptScanner, { EXPENSE_CATEGORIES, type ScannedExpense } from './ReceiptScanner'
 import { useLang } from '@/components/LanguageProvider'
 import { getDateRange } from '@/lib/cfo-date-range'
@@ -246,6 +246,91 @@ export default function ExpensesTab({ currencySymbol: sym, onAsk, period }: Prop
     else { setSortKey(key); setSortDir(-1) }
   }
 
+  // ── Export / Google Drive ──
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportBusy, setExportBusy] = useState<string | null>(null)
+  const [drive, setDrive] = useState<{ connected: boolean; email: string | null }>({ connected: false, email: null })
+  const exportRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    fetch('/api/cfo/expenses/drive').then(r => (r.ok ? r.json() : null)).then(j => {
+      if (j) setDrive({ connected: !!j.connected, email: j.email ?? null })
+    }).catch(() => {})
+    // Back from Google's consent screen
+    const params = new URLSearchParams(window.location.search)
+    const d = params.get('drive')
+    if (d) {
+      setToast(d === 'connected' ? tc('cfo_expenses.drive_connected') : d === 'scope' ? tc('cfo_expenses.drive_scope_missing') : tc('cfo_expenses.drive_save_failed'))
+      setTimeout(() => setToast(null), 4000)
+      params.delete('drive')
+      const qs = params.toString()
+      window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : ''))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!exportOpen) return
+    const onDown = (ev: MouseEvent) => { if (exportRef.current && !exportRef.current.contains(ev.target as Node)) setExportOpen(false) }
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setExportOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [exportOpen])
+
+  // Exactly the filters the person is looking at, so the file matches the screen.
+  const exportQuery = (format: 'csv' | 'pdf') => {
+    const q = new URLSearchParams({ format, sym })
+    if (activeDateRange) { q.set('from', activeDateRange.start); q.set('to', activeDateRange.end) }
+    if (filterCategory !== 'All') q.set('category', filterCategory)
+    if (search) q.set('q', search)
+    return q
+  }
+
+  const downloadExport = async (format: 'csv' | 'pdf') => {
+    setExportOpen(false); setExportBusy(`dl-${format}`)
+    try {
+      const res = await fetch(`/api/cfo/expenses/export?${exportQuery(format)}`)
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}))
+        showToast(`❌ ${j?.error || tc('cfo_expenses.export_failed')}`)
+      } else {
+        const blob = await res.blob()
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || `expenses.${format}`
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url; a.download = name
+        document.body.appendChild(a); a.click(); a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    } catch { showToast(`❌ ${tc('cfo_expenses.export_failed')}`) }
+    setExportBusy(null)
+  }
+
+  const connectDrive = () => { window.location.href = '/api/auth/google?purpose=drive' }
+
+  const saveToDrive = async (format: 'csv' | 'pdf') => {
+    setExportOpen(false); setExportBusy(`drive-${format}`)
+    try {
+      const res = await fetch('/api/cfo/expenses/drive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.fromEntries(exportQuery(format))),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (res.ok) showToast(tc('cfo_expenses.drive_saved', { name: j.name }))
+      else if (res.status === 409) { setDrive({ connected: false, email: null }); showToast(`❌ ${tc('cfo_expenses.drive_needs_reconnect')}`) }
+      else showToast(`❌ ${j?.error || tc('cfo_expenses.drive_save_failed')}`)
+    } catch { showToast(`❌ ${tc('cfo_expenses.drive_save_failed')}`) }
+    setExportBusy(null)
+  }
+
+  const disconnectDrive = async () => {
+    setExportOpen(false)
+    try { await fetch('/api/cfo/expenses/drive', { method: 'DELETE' }) } catch {}
+    setDrive({ connected: false, email: null })
+  }
+
   // ── Category totals ──
   const categoryTotals = EXPENSE_CATEGORIES.map(cat => ({
     category: cat,
@@ -272,6 +357,12 @@ export default function ExpensesTab({ currencySymbol: sym, onAsk, period }: Prop
     fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box',
   }
 
+  const menuItemStyle: React.CSSProperties = {
+    display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: isMobile ? 44 : 36,
+    padding: '8px 10px', borderRadius: 7, border: 'none', background: 'transparent',
+    color: 'var(--tx)', fontSize: 12, fontWeight: 500, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit',
+  }
+
   const SortIcon = ({ k }: { k: SortKey }) =>
     sortKey === k ? <span style={{ fontSize: 9, marginLeft: 2 }}>{sortDir === -1 ? '▼' : '▲'}</span> : null
 
@@ -291,7 +382,7 @@ export default function ExpensesTab({ currencySymbol: sym, onAsk, period }: Prop
           <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--tx)', whiteSpace: 'nowrap' }}>{tc('cfo_expenses.heading')}</span>
           {filtered.length > 0 && !isMobile && <span style={{ fontSize: 11, color: 'var(--tx3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tc('cfo_expenses.items_summary', { n: filtered.length, total: fmt(grandTotal) })}</span>}
         </div>
-        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0, position: 'relative' }} ref={exportRef}>
           <button
             onClick={() => { setShowManual(false); setShowScanner(v => !v) }}
             style={{ display: 'flex', alignItems: 'center', gap: 5, padding: isMobile ? '8px 12px' : '7px 14px', borderRadius: 8, border: 'none', background: INDIGO, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}
@@ -304,6 +395,45 @@ export default function ExpensesTab({ currencySymbol: sym, onAsk, period }: Prop
           >
             {tc('cfo_expenses.manual')}
           </button>
+          <button
+            onClick={() => setExportOpen(v => !v)}
+            disabled={filtered.length === 0 || !!exportBusy}
+            aria-haspopup="menu"
+            aria-expanded={exportOpen}
+            title={filtered.length === 0 ? tc('cfo_expenses.export_empty') : undefined}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: isMobile ? 40 : undefined, padding: isMobile ? '8px 12px' : '7px 14px', borderRadius: 8, border: '1px solid var(--b)', background: 'transparent', color: 'var(--tx)', fontSize: 12, fontWeight: 600, cursor: filtered.length === 0 || exportBusy ? 'not-allowed' : 'pointer', opacity: filtered.length === 0 ? 0.5 : 1, fontFamily: 'inherit', whiteSpace: 'nowrap' }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 11 5 5 5-5" /><path d="M5 21h14" /></svg>
+            {exportBusy ? tc('cfo_expenses.export_working') : tc('cfo_expenses.export')}
+          </button>
+          {exportOpen && (
+            <div
+              role="menu"
+              style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 60, minWidth: 250, maxWidth: 'calc(100vw - 32px)', background: 'var(--bg)', border: '1px solid var(--b)', borderRadius: 10, boxShadow: '0 8px 28px rgba(0,0,0,.22)', padding: 4 }}
+            >
+              {([
+                { k: 'dl-csv', label: tc('cfo_expenses.export_csv'), run: () => downloadExport('csv') },
+                { k: 'dl-pdf', label: tc('cfo_expenses.export_pdf'), run: () => downloadExport('pdf') },
+              ]).map(it => (
+                <button key={it.k} role="menuitem" onClick={it.run} style={menuItemStyle}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 11 5 5 5-5" /><path d="M5 21h14" /></svg><span>{it.label}</span>
+                </button>
+              ))}
+              <div role="separator" style={{ height: 1, background: 'var(--b)', margin: '4px 6px' }} />
+              {drive.connected ? (
+                <>
+                  <button role="menuitem" onClick={() => saveToDrive('csv')} style={menuItemStyle}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 3 18h6l9-15z" /><path d="M9 18h12l-3-5.2" /><path d="m6 12 3 5" /></svg><span>{tc('cfo_expenses.drive_save_csv')}</span></button>
+                  <button role="menuitem" onClick={() => saveToDrive('pdf')} style={menuItemStyle}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 3 18h6l9-15z" /><path d="M9 18h12l-3-5.2" /><path d="m6 12 3 5" /></svg><span>{tc('cfo_expenses.drive_save_pdf')}</span></button>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px 4px', fontSize: 11, color: 'var(--tx3)' }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{drive.email ? tc('cfo_expenses.drive_connected_as', { email: drive.email }) : tc('cfo_expenses.drive_connected')}</span>
+                    <button role="menuitem" onClick={disconnectDrive} style={{ background: 'transparent', border: 'none', color: 'var(--tx3)', textDecoration: 'underline', cursor: 'pointer', fontSize: 11, fontFamily: 'inherit', padding: '8px 4px', flexShrink: 0 }}>{tc('cfo_expenses.drive_disconnect')}</button>
+                  </div>
+                </>
+              ) : (
+                <button role="menuitem" onClick={connectDrive} style={menuItemStyle}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3 3 18h6l9-15z" /><path d="M9 18h12l-3-5.2" /><path d="m6 12 3 5" /></svg><span>{tc('cfo_expenses.drive_connect')}</span></button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
