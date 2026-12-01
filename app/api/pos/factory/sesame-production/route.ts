@@ -1,3 +1,4 @@
+import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { resolvePosAuth } from '@/lib/pos-auth'
@@ -22,13 +23,12 @@ export async function GET(req: NextRequest) {
     // Scoped to the selected factory (owner: ?location_id=, staff: their own
     // branch) so one factory's stock never bleeds into another's. No branch =
     // whole account, as before.
-    let capQuery = service
-      .from('pos_factory_captures')
-      .select('*')
-      .eq('owner_id', auth.ownerId)
-      .eq('status', 'approved')
-    if (auth.locationId) capQuery = capQuery.eq('location_id', auth.locationId)
-    const { data: allCaptures } = await capQuery
+    // Read EVERY approved capture: the API silently stops at 1,000 rows, which dropped recent deliveries (lib/fetch-all-rows).
+    const { data: allCaptures } = await fetchAllRows((a, b) => {
+      let q = service.from('pos_factory_captures').select('*').eq('owner_id', auth.ownerId).eq('status', 'approved')
+      if (auth.locationId) q = q.eq('location_id', auth.locationId)
+      return q.order('created_at', { ascending: true }).order('id').range(a, b)
+    })
 
     const captures = ((allCaptures || []) as any[]).filter((c: any) => {
       const p = (c.product_name || '').toLowerCase()

@@ -1,3 +1,4 @@
+import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { resolvePosAuth } from '@/lib/pos-auth'
@@ -74,9 +75,11 @@ export async function GET(req: NextRequest) {
     }
 
     // Every other type: derive everything from this factory's approved captures.
-    let q = service.from('pos_factory_captures').select('*').eq('owner_id', auth.ownerId).eq('status', 'approved')
-    if (auth.locationId) q = q.eq('location_id', auth.locationId)
-    const { data } = await q
+    const { data } = await fetchAllRows((a, b) => {
+      let q = service.from('pos_factory_captures').select('*').eq('owner_id', auth.ownerId).eq('status', 'approved')
+      if (auth.locationId) q = q.eq('location_id', auth.locationId)
+      return q.order('created_at', { ascending: true }).order('id').range(a, b)
+    })
     // Every quantity into one unit before anything is added up (g/tonnes/oil litres → kg; counts left out and reported).
     // With the whole account in view each capture is read against its own factory's type.
     let typeByLoc = new Map<string, string | null>()

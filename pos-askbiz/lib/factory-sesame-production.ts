@@ -1,3 +1,4 @@
+import { fetchAllRows } from './fetch-all-rows'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { resolvePosAuth } from '@/lib/pos-auth'
@@ -23,13 +24,12 @@ export async function GET(req: NextRequest) {
     // Scoped to the selected factory (owner: ?location_id=, staff: their own
     // branch) so one factory's stock never bleeds into another's. No branch =
     // whole account, as before.
-    let capQuery = service
-      .from('pos_factory_captures')
-      .select('*')
-      .eq('owner_id', auth.ownerId)
-      .eq('status', 'approved')
-    if (auth.locationId) capQuery = capQuery.eq('location_id', auth.locationId)
-    const { data: rawCaptures } = await capQuery
+    // Every approved capture, page by page: the API stops at 1,000 rows, which dropped recent deliveries (lib/fetch-all-rows).
+    const { data: rawCaptures } = await fetchAllRows((a, b) => {
+      let q = service.from('pos_factory_captures').select('*').eq('owner_id', auth.ownerId).eq('status', 'approved')
+      if (auth.locationId) q = q.eq('location_id', auth.locationId)
+      return q.order('created_at', { ascending: true }).order('id').range(a, b)
+    })
     // One unit for every quantity: g/tonnes/litres of oil become kg, counts are left out and reported (lib/factory-units).
     const units = normalizeCaptureUnits((rawCaptures || []) as any[], 'sesame_oil')
     const allCaptures = units.captures

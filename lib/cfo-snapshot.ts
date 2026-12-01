@@ -1,5 +1,6 @@
 // CFO snapshot builder — extracted from app/api/cfo/snapshot/route.ts so the investor
 // section can total a business over a custom window without duplicating the maths.
+import { fetchAllRows } from './fetch-all-rows'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { getUserLocale } from '@/lib/get-currency'
 import { getDateRange } from '@/lib/cfo-date-range'
@@ -266,9 +267,10 @@ export async function buildCfoSnapshot({ supabase, ownerId, user, isOwner, param
   let factoryMoney: (MoneyReport & { collectedInPeriod: number; paidOutInPeriod: number; topDebtors: { name: string; outstanding: number; days_overdue: number }[] }) | null = null
   if (includeFactory && scopeIds.length > 0) {
     const [{ data: capRows }, { data: countRows }, { data: settingRows }, { data: taggedRows }] = await Promise.all([
-      svc.from('pos_factory_captures')
+      fetchAllRows((a, b) => svc.from('pos_factory_captures')
         .select('location_id, type, product_name, quantity, batch_ref, dispatch_price, param_label, param_value, created_at, approved_at')
-        .eq('owner_id', ownerId).eq('status', 'approved').in('location_id', scopeIds).limit(20000),
+        .eq('owner_id', ownerId).eq('status', 'approved').in('location_id', scopeIds)
+        .order('created_at', { ascending: true }).order('id').range(a, b)),
       svc.from('pos_stock_adjustments')
         .select('location_id, product_name, counted_qty, created_at')
         .eq('owner_id', ownerId).eq('reason', FACTORY_COUNT_REASON).in('location_id', scopeIds),
@@ -337,9 +339,10 @@ export async function buildCfoSnapshot({ supabase, ownerId, user, isOwner, param
   if (includeFactory && scopeIds.length > 0) {
     try {
       const [capQ, payQ, partyQ] = await Promise.all([
-        svc.from('pos_factory_captures')
+        fetchAllRows((a, b) => svc.from('pos_factory_captures')
           .select('id, type, status, location_id, party_id, product_name, quantity, dispatch_price, param_label, param_value, due_date, created_at, approved_at')
-          .eq('owner_id', ownerId).eq('status', 'approved').in('type', ['dispatch', 'intake_arrival']).in('location_id', scopeIds).limit(20000),
+          .eq('owner_id', ownerId).eq('status', 'approved').in('type', ['dispatch', 'intake_arrival']).in('location_id', scopeIds)
+          .order('created_at', { ascending: true }).order('id').range(a, b)),
         svc.from('pos_factory_payments').select('capture_id, direction, amount, paid_at, location_id').eq('owner_id', ownerId).in('location_id', scopeIds).limit(50000),
         svc.from('pos_factory_parties').select('id, name, phone').eq('owner_id', ownerId),
       ])

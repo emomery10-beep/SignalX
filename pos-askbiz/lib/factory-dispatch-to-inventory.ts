@@ -12,6 +12,7 @@
  * Non-fatal: failures don't block the approval; they're logged.
  */
 
+import { fetchAllRows } from './fetch-all-rows'
 import { createServiceClient } from '@/lib/supabase/server'
 import { computeFactoryStock, computeGenericStock, FACTORY_COUNT_REASON, isCan, isWaste } from '@/lib/factory-stock'
 import { loadCycleUnitCost } from '@/lib/factory-unit-cost'
@@ -33,13 +34,14 @@ export async function syncFactoryStockToInventory(ownerId: string, locationId: s
 
     // Stock is per factory: only this branch's captures/counts feed this
     // branch's inventory rows. No branch (legacy/owner-wide) = whole account.
-    let capQuery = service
-      .from('pos_factory_captures')
-      .select('type, product_name, quantity, param_label, param_value, created_at, dispatch_price')
-      .eq('owner_id', ownerId)
-      .eq('status', 'approved')
-    if (locationId) capQuery = capQuery.eq('location_id', locationId)
-    const { data: caps, error: capErr } = await capQuery
+    // Every approved capture, page by page: the API stops at 1,000 rows, which dropped recent deliveries (lib/fetch-all-rows).
+    const { data: caps, error: capErr } = await fetchAllRows((a, b) => {
+      let q = service.from('pos_factory_captures')
+        .select('type, product_name, quantity, param_label, param_value, created_at, dispatch_price')
+        .eq('owner_id', ownerId).eq('status', 'approved')
+      if (locationId) q = q.eq('location_id', locationId)
+      return q.order('created_at', { ascending: true }).order('id').range(a, b)
+    })
     if (capErr) throw capErr
 
     const captures = (caps || []) as any[]
@@ -129,12 +131,13 @@ export async function syncFactoryStockToInventory(ownerId: string, locationId: s
 // Per-product stock for a non-sesame factory, written to inventory rows tagged
 // with the branch (source_type 'factory_generic'). Recomputed, never incremented.
 async function syncGenericFactoryStock(service: ReturnType<typeof createServiceClient>, ownerId: string, locationId: string): Promise<DispatchSyncResult> {
-  const { data: caps, error: capErr } = await service
+  const { data: caps, error: capErr } = await fetchAllRows((a, b) => service
     .from('pos_factory_captures')
     .select('type, product_name, quantity, created_at, dispatch_price, param_label, param_value')
     .eq('owner_id', ownerId)
     .eq('location_id', locationId)
     .eq('status', 'approved')
+    .order('created_at', { ascending: true }).order('id').range(a, b))
   if (capErr) throw capErr
 
   const { data: countRows } = await service

@@ -1,3 +1,4 @@
+import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { resolvePosAuth } from '@/lib/pos-auth'
@@ -15,12 +16,13 @@ export async function GET(req: NextRequest) {
     const service = createServiceClient()
 
     // Fetch all sesame captures (approved only)
-    const { data: captures } = await service
+    const { data: captures } = await fetchAllRows((a, b) => service
       .from('pos_factory_captures')
       .select('*')
       .eq('owner_id', auth.ownerId)
       .eq('status', 'approved')
       .in('product_name', ['Sesame seed', 'Sesame oil', 'Sesame waste', 'Sesame oil - Jerrycan Matungi (20L)'])
+      .order('created_at', { ascending: true }).order('id').range(a, b))
 
     if (!captures) {
       return NextResponse.json({
