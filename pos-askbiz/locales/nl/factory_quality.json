@@ -42,5 +42,22 @@
   "success_saved_note": "Kwaliteitsrecord opgeslagen",
   "success_pending_sync": "Opgeslagen op dit apparaat — wordt geüpload zodra je weer online bent.",
   "success_log_another": "Nog een defect registreren",
-  "success_back_to_hub": "Terug naar hub"
+  "success_back_to_hub": "Terug naar hub",
+  "analyzing_title": "Foto wordt gecontroleerd…",
+  "analyzing_hint": "Zoeken naar defecten",
+  "ai_badge": "AI-suggestie",
+  "ai_defect_title": "Defect gevonden",
+  "ai_ok_title": "Ziet er goed uit",
+  "ai_ok_desc": "Geen defect zichtbaar op deze foto",
+  "ai_unsure": "Niet zeker — controleer voordat je registreert",
+  "ai_confirm_defect": "Dit defect registreren",
+  "ai_confirm_pass": "Registreren als goedgekeurd",
+  "ai_change": "Details wijzigen",
+  "ai_retake": "Foto opnieuw maken",
+  "ai_unavailable": "Foto niet leesbaar — kies het defect zelf",
+  "ai_unclear": "Foto onduidelijk — maak opnieuw of kies zelf",
+  "success_pass_title": "Controle goedgekeurd",
+  "success_pass_note": "Goedkeuring opgeslagen",
+  "success_check_another": "Nog een controle",
+  "ai_skip": "Overslaan — zelf kiezen"
 }

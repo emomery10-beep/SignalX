@@ -42,5 +42,22 @@
   "success_saved_note": "Fiche qualité sauvegardée",
   "success_pending_sync": "Enregistré sur cet appareil — sera envoyé dès que vous serez de nouveau en ligne.",
   "success_log_another": "Enregistrer un autre défaut",
-  "success_back_to_hub": "Retour au tableau de bord"
+  "success_back_to_hub": "Retour au tableau de bord",
+  "analyzing_title": "Analyse de la photo…",
+  "analyzing_hint": "Recherche de défauts",
+  "ai_badge": "Suggestion IA",
+  "ai_defect_title": "Défaut repéré",
+  "ai_ok_title": "Tout est bon",
+  "ai_ok_desc": "Aucun défaut visible sur cette photo",
+  "ai_unsure": "Pas sûr — vérifiez avant d'enregistrer",
+  "ai_confirm_defect": "Enregistrer ce défaut",
+  "ai_confirm_pass": "Enregistrer comme conforme",
+  "ai_change": "Modifier les détails",
+  "ai_retake": "Reprendre la photo",
+  "ai_unavailable": "Photo illisible — choisissez le défaut vous-même",
+  "ai_unclear": "Photo peu claire — reprenez-la ou choisissez vous-même",
+  "success_pass_title": "Contrôle réussi",
+  "success_pass_note": "Conformité enregistrée",
+  "success_check_another": "Contrôler un autre",
+  "ai_skip": "Passer — choisir moi-même"
 }

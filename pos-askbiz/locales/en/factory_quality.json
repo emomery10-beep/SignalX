@@ -42,5 +42,22 @@
   "success_saved_note": "Quality record saved",
   "success_pending_sync": "Saved on this device — will upload once you're back online.",
   "success_log_another": "Log Another Defect",
-  "success_back_to_hub": "Back to Hub"
+  "success_back_to_hub": "Back to Hub",
+  "analyzing_title": "Checking the photo…",
+  "analyzing_hint": "Looking for defects",
+  "ai_badge": "AI suggestion",
+  "ai_defect_title": "Defect spotted",
+  "ai_ok_title": "Looks good",
+  "ai_ok_desc": "No defect visible in this photo",
+  "ai_unsure": "Not sure — please check before you log",
+  "ai_confirm_defect": "Log this defect",
+  "ai_confirm_pass": "Log as passed",
+  "ai_change": "Change details",
+  "ai_retake": "Retake photo",
+  "ai_unavailable": "Couldn't read the photo — choose the defect yourself",
+  "ai_unclear": "Photo isn't clear — retake it or choose yourself",
+  "success_pass_title": "Check passed",
+  "success_pass_note": "Pass recorded",
+  "success_check_another": "Check Another",
+  "ai_skip": "Skip — choose it myself"
 }

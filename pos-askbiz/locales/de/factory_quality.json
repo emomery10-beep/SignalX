@@ -42,5 +42,22 @@
   "success_saved_note": "Qualitätsdatensatz gespeichert",
   "success_pending_sync": "Auf diesem Gerät gespeichert — wird hochgeladen, sobald du wieder online bist.",
   "success_log_another": "Weiteren Defekt erfassen",
-  "success_back_to_hub": "Zurück zur Übersicht"
+  "success_back_to_hub": "Zurück zur Übersicht",
+  "analyzing_title": "Foto wird geprüft…",
+  "analyzing_hint": "Suche nach Defekten",
+  "ai_badge": "KI-Vorschlag",
+  "ai_defect_title": "Defekt erkannt",
+  "ai_ok_title": "Sieht gut aus",
+  "ai_ok_desc": "Auf diesem Foto ist kein Defekt zu sehen",
+  "ai_unsure": "Nicht sicher — bitte vor dem Erfassen prüfen",
+  "ai_confirm_defect": "Diesen Defekt erfassen",
+  "ai_confirm_pass": "Als bestanden erfassen",
+  "ai_change": "Details ändern",
+  "ai_retake": "Foto wiederholen",
+  "ai_unavailable": "Foto nicht lesbar — Defekt selbst auswählen",
+  "ai_unclear": "Foto unklar — wiederholen oder selbst auswählen",
+  "success_pass_title": "Prüfung bestanden",
+  "success_pass_note": "Bestanden erfasst",
+  "success_check_another": "Weitere Prüfung",
+  "ai_skip": "Überspringen — selbst wählen"
 }

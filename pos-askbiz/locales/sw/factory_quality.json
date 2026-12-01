@@ -42,5 +42,22 @@
   "success_saved_note": "Rekodi ya ubora imehifadhiwa",
   "success_pending_sync": "Imehifadhiwa kwenye kifaa hiki — itapakiwa mtandaoni ukirudi mtandaoni.",
   "success_log_another": "Andika Kasoro Nyingine",
-  "success_back_to_hub": "Rudi kwenye Kituo Kikuu"
+  "success_back_to_hub": "Rudi kwenye Kituo Kikuu",
+  "analyzing_title": "Inakagua picha…",
+  "analyzing_hint": "Inatafuta kasoro",
+  "ai_badge": "Pendekezo la AI",
+  "ai_defect_title": "Kasoro imeonekana",
+  "ai_ok_title": "Inaonekana vizuri",
+  "ai_ok_desc": "Hakuna kasoro inayoonekana kwenye picha hii",
+  "ai_unsure": "Sina uhakika — kagua kabla ya kuandika",
+  "ai_confirm_defect": "Andika kasoro hii",
+  "ai_confirm_pass": "Andika kama imepita",
+  "ai_change": "Badilisha maelezo",
+  "ai_retake": "Piga picha upya",
+  "ai_unavailable": "Picha haisomeki — chagua kasoro mwenyewe",
+  "ai_unclear": "Picha haieleweki — piga upya au chagua mwenyewe",
+  "success_pass_title": "Ukaguzi umepita",
+  "success_pass_note": "Imerekodiwa kuwa imepita",
+  "success_check_another": "Kagua Nyingine",
+  "ai_skip": "Ruka — nitachagua mwenyewe"
 }

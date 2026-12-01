@@ -42,5 +42,22 @@
   "success_saved_note": "Diiwaanka tayada waa la kaydiyay",
   "success_pending_sync": "Waxaa lagu kaydiyay qalabkan — waxaa la soo geli doonaa marka aad internetka ku soo noqoto.",
   "success_log_another": "Diiwaangeli Cillad Kale",
-  "success_back_to_hub": "Ku noqo Xarunta"
+  "success_back_to_hub": "Ku noqo Xarunta",
+  "analyzing_title": "Sawirka waa la hubinayaa…",
+  "analyzing_hint": "Waxaa la raadinayaa cilladaha",
+  "ai_badge": "Talo AI",
+  "ai_defect_title": "Cillad ayaa la arkay",
+  "ai_ok_title": "Waxay u muuqataa mid fiican",
+  "ai_ok_desc": "Sawirkan cillad laguma arko",
+  "ai_unsure": "Ma hubo — fadlan hubi ka hor intaadan diiwaangelin",
+  "ai_confirm_defect": "Diiwaangeli cilladdan",
+  "ai_confirm_pass": "Diiwaangeli inay ka gudubtay",
+  "ai_change": "Beddel faahfaahinta",
+  "ai_retake": "Sawirka dib u qaad",
+  "ai_unavailable": "Sawirka lama akhrin karo — cilladda adigu dooro",
+  "ai_unclear": "Sawirku ma cadda — dib u qaad ama adigu dooro",
+  "success_pass_title": "Hubintu way ka gudubtay",
+  "success_pass_note": "Gudbintii waa la diiwaangeliyay",
+  "success_check_another": "Hubi mid kale",
+  "ai_skip": "Ka bood — adigu dooro"
 }

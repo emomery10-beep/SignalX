@@ -42,5 +42,22 @@
   "success_saved_note": "تم حفظ سجل الجودة",
   "success_pending_sync": "تم الحفظ على هذا الجهاز — سيتم الرفع بمجرد عودتك للاتصال بالإنترنت.",
   "success_log_another": "تسجيل عيب آخر",
-  "success_back_to_hub": "العودة إلى لوحة التحكم"
+  "success_back_to_hub": "العودة إلى لوحة التحكم",
+  "analyzing_title": "جارٍ فحص الصورة…",
+  "analyzing_hint": "البحث عن عيوب",
+  "ai_badge": "اقتراح الذكاء الاصطناعي",
+  "ai_defect_title": "تم رصد عيب",
+  "ai_ok_title": "تبدو سليمة",
+  "ai_ok_desc": "لا يظهر أي عيب في هذه الصورة",
+  "ai_unsure": "غير متأكد — يرجى التحقق قبل التسجيل",
+  "ai_confirm_defect": "تسجيل هذا العيب",
+  "ai_confirm_pass": "تسجيل كمقبول",
+  "ai_change": "تعديل التفاصيل",
+  "ai_retake": "إعادة التقاط الصورة",
+  "ai_unavailable": "تعذّرت قراءة الصورة — اختر العيب بنفسك",
+  "ai_unclear": "الصورة غير واضحة — أعد التقاطها أو اختر بنفسك",
+  "success_pass_title": "اجتاز الفحص",
+  "success_pass_note": "تم تسجيل القبول",
+  "success_check_another": "فحص آخر",
+  "ai_skip": "تخطَّ — سأختار بنفسي"
 }

@@ -24,7 +24,36 @@ const tokens = {
   dispatch: 'var(--factory-dispatch)',
 }
 
-type Stage = 'viewfinder' | 'defect_type' | 'severity' | 'details' | 'submitting' | 'success'
+type Stage = 'viewfinder' | 'analyzing' | 'review' | 'defect_type' | 'severity' | 'details' | 'submitting' | 'success'
+
+type Analysis = {
+  verdict: 'defect' | 'ok' | 'unclear'
+  defect_type: string | null
+  severity: string | null
+  product_name: string
+  quantity_affected: number | null
+  notes: string
+  confidence: number
+}
+
+// Below this the AI is guessing — still shown, but flagged so the worker checks it.
+const AI_SURE = 60
+
+// A 1920px camera frame is ~1MB of base64; the AI only needs ~1024px to see a defect.
+function shrinkForAnalysis(dataUrl: string): Promise<string> {
+  return new Promise(resolve => {
+    const img = new Image()
+    img.onload = () => {
+      const scale = Math.min(1, 1024 / Math.max(img.width, img.height))
+      const c = document.createElement('canvas')
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale)
+      c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height)
+      resolve(c.toDataURL('image/jpeg', 0.8))
+    }
+    img.onerror = () => resolve(dataUrl)
+    img.src = dataUrl
+  })
+}
 
 function buildDefectTypes(tc: Tc): { id: string; label: string; icon: string; hint: string; color: string }[] {
   return [
@@ -66,6 +95,10 @@ export default function QualityPage() {
   const [notes, setNotes]                   = useState('')
   const [saveError, setSaveError]           = useState('')
   const [pendingSync, setPendingSync]       = useState(false)
+  const [outcome, setOutcome]               = useState<'fail' | 'pass'>('fail')
+  const [ai, setAi]                         = useState<Analysis | null>(null)
+  const [aiNote, setAiNote]                 = useState('')
+  const aiAbort = useRef<AbortController | null>(null)
 
   // Camera
   const videoRef   = useRef<HTMLVideoElement>(null)
@@ -126,30 +159,85 @@ export default function QualityPage() {
     setTimeout(() => setFlashActive(false), 180)
     stopCamera()
     setPhotoUrl(url)
-    setStage('defect_type')
+    analyze(url)
   }
 
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
     const reader = new FileReader()
-    reader.onload = ev => { setPhotoUrl(ev.target?.result as string); setStage('defect_type') }
+    reader.onload = ev => { const url = ev.target?.result as string; setPhotoUrl(url); analyze(url) }
     reader.readAsDataURL(file)
     e.target.value = ''
   }
 
-  async function submitDefect() {
-    if (!photoUrl || !defectType || !severity || !session) return
+  // Ask the AI what the photo shows. It only suggests — the worker confirms on the review screen,
+  // and any failure drops straight back to the manual defect-type picker (the old flow).
+  async function analyze(url: string) {
+    if (!session) { setStage('defect_type'); return }
+    setAi(null); setAiNote(''); setOutcome('fail')
+    setStage('analyzing')
+    const ctl = new AbortController()
+    aiAbort.current = ctl
+    const timer = setTimeout(() => ctl.abort(), 40_000)
+    try {
+      const small = await shrinkForAnalysis(url)
+      const res = await fetch('/api/pos/factory/quality/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...session.headers },
+        body: JSON.stringify({ image: small }),
+        signal: ctl.signal,
+      })
+      if (aiAbort.current !== ctl) return // worker skipped or retook the photo while we waited
+      const d = res.ok ? await res.json() : null
+      const a: Analysis | null = d?.analysis ?? null
+      if (!a) { setAiNote(tc('factory_quality.ai_unavailable')); setStage('defect_type'); return }
+      if (a.verdict === 'unclear') { setAiNote(tc('factory_quality.ai_unclear')); setStage('defect_type'); return }
+      setAi(a)
+      setStage('review')
+    } catch {
+      if (aiAbort.current !== ctl) return
+      setAiNote(tc('factory_quality.ai_unavailable'))
+      setStage('defect_type')
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  function skipAnalysis() {
+    aiAbort.current?.abort(); aiAbort.current = null
+    setAi(null); setAiNote('')
+    setStage('defect_type')
+  }
+
+  // Copy the AI's suggestion into the form fields so "Change details" starts from it, not from blank.
+  function applySuggestion(a: Analysis) {
+    if (a.defect_type) setDefectType(a.defect_type)
+    if (a.severity) setSeverity(a.severity)
+    if (a.product_name) setProductName(a.product_name)
+    if (a.quantity_affected) setQty(String(a.quantity_affected))
+    if (a.notes) setNotes(a.notes)
+  }
+
+  async function submitDefect(override?: { outcome: 'pass' | 'fail'; defect_type?: string; severity?: string; product_name?: string; quantity_affected?: number; notes?: string }) {
+    const o = override
+    const dt = o ? o.defect_type : defectType
+    const sv = o ? o.severity : severity
+    const oc = o ? o.outcome : 'fail'
+    if (!photoUrl || !session) return
+    if (oc === 'fail' && (!dt || !sv)) return
     setSaveError('')
     setPendingSync(false)
     setStage('submitting')
     const clientTxId = generateClientTxId('quality')
+    setOutcome(oc)
     const body = {
-      defect_type: defectType,
-      severity,
+      outcome: oc,
+      defect_type: oc === 'fail' ? dt : undefined,
+      severity: oc === 'fail' ? sv : undefined,
       image: photoUrl,
-      product_name: productName.trim() || undefined,
-      quantity_affected: qty ? parseFloat(qty) : undefined,
-      notes: notes.trim() || undefined,
+      product_name: (o ? o.product_name : productName.trim()) || undefined,
+      quantity_affected: o ? o.quantity_affected : (qty ? parseFloat(qty) : undefined),
+      notes: (o ? o.notes : notes.trim()) || undefined,
       client_tx_id: clientTxId,
     }
     try {
@@ -161,7 +249,7 @@ export default function QualityPage() {
       if (!res.ok) {
         const d = await res.json()
         setSaveError(d.error || tc('factory_quality.error_failed_submit'))
-        setStage('details')
+        setStage(o ? 'review' : 'details')
         return
       }
       setStage('success')
@@ -177,7 +265,7 @@ export default function QualityPage() {
         setStage('success')
       } catch (queueErr) {
         setSaveError(queueErr instanceof OfflineQueueQuotaError ? queueErr.message : tc('factory_quality.error_network'))
-        setStage('details')
+        setStage(o ? 'review' : 'details')
       }
     }
   }
@@ -185,6 +273,7 @@ export default function QualityPage() {
   function reset() {
     setStage('viewfinder')
     setPhotoUrl(''); setDefectType(''); setSeverity(''); setQty(''); setProductName(''); setNotes(''); setSaveError(''); setPendingSync(false)
+    setAi(null); setAiNote(''); setOutcome('fail')
     openCamera()
   }
 
@@ -252,6 +341,83 @@ export default function QualityPage() {
     </div>
   )
 
+  // ── ANALYZING ──────────────────────────────────────────────────────────────
+  if (stage === 'analyzing') return (
+    <div style={{ minHeight: '100vh', background: 'var(--pos-bg)', color: 'var(--pos-ink)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, fontFamily: 'system-ui, sans-serif', padding: 24 }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={photoUrl} alt="" style={{ width: 200, height: 200, borderRadius: 20, objectFit: 'cover', border: '2px solid var(--pos-border)' }} />
+      <div style={{ width: 40, height: 40, border: '4px solid rgba(239,68,68,.3)', borderTopColor: tokens.danger, borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
+      <div style={{ fontWeight: 700, fontSize: 16 }}>{tc('factory_quality.analyzing_title')}</div>
+      <div style={{ fontSize: 13, color: 'var(--pos-hint)' }}>{tc('factory_quality.analyzing_hint')}</div>
+      <button onClick={skipAnalysis} style={{ marginTop: 8, background: 'var(--pos-border)', border: '1px solid var(--pos-border)', color: 'var(--pos-muted)', padding: '12px 22px', borderRadius: 12, cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>{tc('factory_quality.ai_skip')}</button>
+      <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
+    </div>
+  )
+
+  // ── REVIEW (AI suggestion — one tap to confirm) ────────────────────────────
+  if (stage === 'review' && ai) {
+    const isOk = ai.verdict === 'ok'
+    const defect = DEFECT_TYPES.find(d => d.id === ai.defect_type)
+    const sev = SEVERITIES.find(s => s.id === ai.severity)
+    const accent = isOk ? tokens.success : (sev?.color || tokens.danger)
+    const unsure = ai.confidence < AI_SURE
+    return (
+      <div style={{ minHeight: '100vh', background: 'var(--pos-bg)', color: 'var(--pos-ink)', fontFamily: 'system-ui, sans-serif', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ background: 'var(--pos-surface)', borderBottom: '1px solid var(--pos-border)', padding: '44px 20px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button onClick={() => { setStage('viewfinder'); openCamera() }} aria-label={tc('factory_quality.ai_retake')} style={{ width: 38, height: 38, borderRadius: '50%', background: 'var(--pos-border)', border: '1px solid var(--pos-border)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--pos-muted)' }}>
+            <IconArrowLeft />
+          </button>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>{tc('factory_quality.ai_badge')}</div>
+        </div>
+
+        <div style={{ flex: 1, padding: 20, display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto' }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={photoUrl} alt="" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 16, border: `2px solid ${accent}80` }} />
+
+          <div style={{ background: `${accent}12`, border: `1.5px solid ${accent}50`, borderRadius: 16, padding: '16px 18px' }}>
+            <div style={{ fontWeight: 800, fontSize: 19, color: accent }}>
+              {isOk ? `✅ ${tc('factory_quality.ai_ok_title')}` : `${defect?.icon ?? ''} ${tc('factory_quality.ai_defect_title')}`}
+            </div>
+            {isOk ? (
+              <div style={{ fontSize: 14, color: 'var(--pos-muted)', marginTop: 6 }}>{tc('factory_quality.ai_ok_desc')}</div>
+            ) : (
+              <>
+                <div style={{ fontSize: 15, fontWeight: 600, marginTop: 6 }}>{defect?.label} · {sev?.icon} {sev?.label}</div>
+                {ai.notes && <div style={{ fontSize: 14, color: 'var(--pos-muted)', marginTop: 6, lineHeight: 1.4 }}>{ai.notes}</div>}
+                {(ai.product_name || ai.quantity_affected) && (
+                  <div style={{ fontSize: 12, color: 'var(--pos-hint)', marginTop: 8 }}>
+                    {[ai.product_name, ai.quantity_affected ? `× ${ai.quantity_affected}` : ''].filter(Boolean).join(' ')}
+                  </div>
+                )}
+              </>
+            )}
+            {unsure && <div style={{ fontSize: 12, color: tokens.warning, marginTop: 10, fontWeight: 600 }}>⚠️ {tc('factory_quality.ai_unsure')}</div>}
+          </div>
+
+          {saveError && (
+            <div style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 10, padding: '12px 16px', color: tokens.danger, fontSize: 13 }}>{saveError}</div>
+          )}
+
+          <button
+            onClick={() => {
+              applySuggestion(ai)
+              submitDefect(isOk
+                ? { outcome: 'pass', product_name: ai.product_name, quantity_affected: undefined, notes: ai.notes }
+                : { outcome: 'fail', defect_type: ai.defect_type || 'other', severity: ai.severity || 'minor', product_name: ai.product_name, quantity_affected: ai.quantity_affected ?? undefined, notes: ai.notes })
+            }}
+            style={{ width: '100%', background: accent, border: 'none', color: '#fff', padding: 17, borderRadius: 14, cursor: 'pointer', fontWeight: 800, fontSize: 17 }}>
+            {isOk ? tc('factory_quality.ai_confirm_pass') : tc('factory_quality.ai_confirm_defect')}
+          </button>
+          <button
+            onClick={() => { applySuggestion(ai); setStage('defect_type') }}
+            style={{ width: '100%', background: 'var(--pos-border)', border: '1px solid var(--pos-border)', color: 'var(--pos-muted)', padding: 14, borderRadius: 14, cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
+            {tc('factory_quality.ai_change')}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   // ── DEFECT TYPE ────────────────────────────────────────────────────────────
   if (stage === 'defect_type') return (
     <div style={{ minHeight: '100vh', background: 'var(--pos-bg)', color: 'var(--pos-ink)', fontFamily: 'system-ui, sans-serif', display: 'flex', flexDirection: 'column' }}>
@@ -269,7 +435,10 @@ export default function QualityPage() {
         </div>
       </div>
 
-      <div style={{ flex: 1, padding: '20px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+      {aiNote && (
+        <div style={{ margin: '16px 20px 0', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.35)', borderRadius: 10, padding: '10px 14px', color: tokens.warning, fontSize: 13 }}>{aiNote}</div>
+      )}
+      <div style={{ flex: 1, padding: '20px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, alignContent: 'start' }}>
         {DEFECT_TYPES.map(d => (
           <button key={d.id} onClick={() => { setDefectType(d.id); setStage('severity') }}
             style={{ background: `${d.color}12`, border: `1.5px solid ${d.color}45`, borderRadius: 16, padding: '18px 10px', cursor: 'pointer', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, transition: 'transform 100ms' }}
@@ -387,7 +556,7 @@ export default function QualityPage() {
           )}
 
           {/* CTA — colour matches severity */}
-          <button onClick={submitDefect}
+          <button onClick={() => submitDefect()}
             style={{ width: '100%', background: `linear-gradient(135deg, ${selectedSeverity?.color || tokens.danger}, ${selectedSeverity?.id === 'critical' ? '#dc2626' : selectedSeverity?.id === 'major' ? '#d97706' : '#ca8a04'})`, border: 'none', color: '#fff', padding: '16px', borderRadius: 14, cursor: 'pointer', fontWeight: 800, fontSize: 17, boxShadow: `0 4px 20px ${selectedSeverity?.color || tokens.danger}40` }}>
             {selectedSeverity?.icon} {tc('factory_quality.details_log_cta', { severity: selectedSeverity?.label || '' })}
           </button>
@@ -409,32 +578,36 @@ export default function QualityPage() {
   if (stage === 'success') {
     const selectedSeverity = SEVERITIES.find(s => s.id === severity)
     const selectedDefect   = DEFECT_TYPES.find(d => d.id === defectType)
+    const isPass = outcome === 'pass'
     return (
       <div style={{ minHeight: '100vh', background: 'var(--pos-bg)', color: 'var(--pos-ink)', fontFamily: 'system-ui, sans-serif', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 32, textAlign: 'center' }}>
         <div style={{ position: 'relative', marginBottom: 24 }}>
           {photoUrl && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={photoUrl} alt="" style={{ width: 120, height: 120, borderRadius: 20, objectFit: 'cover', border: `3px solid ${selectedSeverity?.color || tokens.danger}`, boxShadow: `0 0 40px ${selectedSeverity?.color || tokens.danger}30` }} />
+            <img src={photoUrl} alt="" style={{ width: 120, height: 120, borderRadius: 20, objectFit: 'cover', border: `3px solid ${isPass ? tokens.success : (selectedSeverity?.color || tokens.danger)}`, boxShadow: `0 0 40px ${isPass ? tokens.success : (selectedSeverity?.color || tokens.danger)}30` }} />
           )}
           <div style={{ position: 'absolute', bottom: -10, right: -10, width: 36, height: 36, borderRadius: '50%', background: 'var(--pos-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>
-            {selectedSeverity?.icon}
+            {isPass ? '✅' : selectedSeverity?.icon}
           </div>
         </div>
 
-        <div style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>{tc('factory_quality.success_title')}</div>
-        <div style={{ fontSize: 14, color: 'var(--pos-muted)', marginBottom: 4 }}>
-          {selectedDefect?.icon} {selectedDefect?.label} · {selectedSeverity?.label}
-        </div>
+        <div style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>{isPass ? tc('factory_quality.success_pass_title') : tc('factory_quality.success_title')}</div>
+        {!isPass && (
+          <div style={{ fontSize: 14, color: 'var(--pos-muted)', marginBottom: 4 }}>
+            {selectedDefect?.icon} {selectedDefect?.label} · {selectedSeverity?.label}
+          </div>
+        )}
         <div style={{ fontSize: 12, color: pendingSync ? tokens.danger : 'var(--pos-hint)', marginBottom: 36 }}>
           {pendingSync
             ? tc('factory_quality.success_pending_sync')
+            : isPass ? tc('factory_quality.success_pass_note')
             : (selectedSeverity?.id === 'critical' ? tc('factory_quality.success_critical_note') : tc('factory_quality.success_saved_note'))}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: '100%', maxWidth: 300 }}>
           <button onClick={reset}
-            style={{ width: '100%', background: selectedSeverity?.color || tokens.danger, border: 'none', color: '#fff', padding: '15px', borderRadius: 14, cursor: 'pointer', fontWeight: 800, fontSize: 15 }}>
-            {tc('factory_quality.success_log_another')}
+            style={{ width: '100%', background: isPass ? tokens.success : (selectedSeverity?.color || tokens.danger), border: 'none', color: '#fff', padding: '15px', borderRadius: 14, cursor: 'pointer', fontWeight: 800, fontSize: 15 }}>
+            {isPass ? tc('factory_quality.success_check_another') : tc('factory_quality.success_log_another')}
           </button>
           <button onClick={() => router.push('/factory')}
             style={{ width: '100%', background: 'var(--pos-border)', border: '1px solid var(--pos-border)', color: 'var(--pos-muted)', padding: '13px', borderRadius: 14, cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
