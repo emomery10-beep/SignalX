@@ -23,6 +23,7 @@ interface Item {
 // the investor's money, or "Owing to you" looks like someone owes the owner.
 const OWNER_LABEL: Record<string, string> = {
   'Owing to you': 'Owed to investor',
+  'Earned, not yet paid out': 'Earned, not yet paid out to investor',
   'Earned since you invested': 'Earned by investor so far',
   'Received': 'Paid to investor',
   'Your share of profit since you invested': 'Investor\u2019s share of profit so far',

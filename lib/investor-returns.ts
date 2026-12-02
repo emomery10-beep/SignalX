@@ -105,7 +105,7 @@ export function computeInvestorReturn(
       lines.push({ label: inv.type === 'revenue_share' ? 'Share of revenue' : 'Share of profit', value: pct, kind: 'pct' })
       lines.push({ label: 'Earned since you invested', value: earned, kind: 'money' })
       lines.push({ label: 'Received', value: received, kind: 'money' })
-      lines.push({ label: 'Owing to you', value: owing, kind: 'money' })
+      lines.push({ label: 'Earned, not yet paid out', value: owing, kind: 'money' })
       if (cap != null) {
         lines.push({ label: 'Cap on total return', value: round2(cap), kind: 'money' })
         lines.push({ label: 'Progress to cap', value: round2(Math.min(100, (received / cap) * 100)), kind: 'pct' })

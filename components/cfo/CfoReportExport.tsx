@@ -24,6 +24,8 @@ interface Props {
     receivables_summary?: { total_receivables: number; total_payables: number; overdue_receivables: number }
     receivables_aging?: { current: number; overdue_30: number; overdue_60: number; overdue_90: number }
     daily_cashflow?: Array<{ date: string; inflow: number; outflow: number; net: number }>
+    segment?: { key: 'all' | 'retail' | 'factory'; factory_id?: string | null }
+    factories?: Array<{ id: string; name: string }>
   }
   currencySymbol: string
   period: string
@@ -82,6 +84,11 @@ export default function CfoReportExport({ data, currencySymbol: sym, period }: P
   const [exporting, setExporting] = useState(false)
   const t = data.totals
   const c = data.comparison
+  // Which part of the business this report covers, printed on the report so a retail-only file can never be mistaken for the factory one.
+  const viewLabel = !data.segment ? null
+    : data.segment.key === 'retail' ? 'Retail (shop) only'
+    : data.segment.key === 'factory' ? (data.factories?.find(f => f.id === data.segment?.factory_id)?.name || 'All factories')
+    : 'Whole business'
 
   // Budget now persists server-side (see app/api/cfo/budget, and the
   // fetchServerBudget/saveServerBudget helpers in BudgetVsActual.tsx) so a
@@ -294,7 +301,7 @@ export default function CfoReportExport({ data, currencySymbol: sym, period }: P
         pdf.text(tc('cfo_report.footer_page', { current: page + 1, total: totalPages }), pageWidthMm - marginMm, pageHeightMm - 4, { align: 'right' })
       }
 
-      pdf.save(`cfo-report-${PERIOD_LABELS[period]?.replace(/\s/g, '-').toLowerCase() || period}-${new Date().toISOString().split('T')[0]}.pdf`)
+      pdf.save(`cfo-report-${PERIOD_LABELS[period]?.replace(/\s/g, '-').toLowerCase() || period}${viewLabel ? '-' + viewLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : ''}-${new Date().toISOString().split('T')[0]}.pdf`)
     } catch {
       window.print()
     } finally {
@@ -780,6 +787,7 @@ export default function CfoReportExport({ data, currencySymbol: sym, period }: P
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
             <div style={{ fontSize: 13, color: '#666' }}>
               {tc('cfo_report.report_meta', { period: PERIOD_LABELS[period] || period, date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) })}
+              {viewLabel && <div style={{ fontWeight: 700, color: '#333', marginTop: 2 }}>View: {viewLabel}</div>}
             </div>
             <div style={{ fontSize: 13, fontWeight: 700, color: statusColor, padding: '4px 12px', borderRadius: 6, background: `${statusColor}15`, border: `1px solid ${statusColor}30` }}>
               {overallStatus}

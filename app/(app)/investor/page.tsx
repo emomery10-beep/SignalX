@@ -52,7 +52,7 @@ export default function InvestorPage() {
       case 'equity': return `Since you invested on ${since}, your ${own}% share of the profit is ${money(r.earned)}.`
       case 'loan': return `${money(r.received)} received so far. ${r.owing > 0 ? `${money(r.owing)} is overdue.` : 'You are up to date.'}`
       case 'fixed_return': return `${money(r.earned)} due so far and ${money(r.received)} received${r.owing > 0 ? `, so ${money(r.owing)} is owing to you` : ''}.`
-      default: return `You have earned ${money(r.earned)} since ${since}. ${money(r.received)} has been paid${r.owing > 0 ? ` and ${money(r.owing)} is owing to you` : ''}.`
+      default: return `You have earned ${money(r.earned)} since ${since}. ${money(r.received)} has been paid${r.owing > 0 ? ` and ${money(r.owing)} has not been paid out yet` : ''}.`
     }
   }
 
