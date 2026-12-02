@@ -73,6 +73,17 @@ export async function syncFactoryStockToInventory(ownerId: string, locationId: s
       { name: WASTE_NAME, qty: stock.wasteKg, unit: 'kg', cost: WASTE_COST_PER_KG, sale: lastPrice(isWaste), has: stock.wasteProduced + stock.wasteDispatched > 0 },
     ]
 
+    // Keep the shop's 20L can cost equal to this factory's live cost per can. POS sales copy inventory.cost_price
+    // onto each line, so new sales report the real cost instead of a typed-in guess. Only for a factory that
+    // actually makes cans (so a coconut factory can never overwrite it), and never blocks the sync.
+    if (targets[0].has && JERRYCAN_PRODUCTION_COST > 0) {
+      const { error: shopCostErr } = await service.from('inventory')
+        .update({ cost_price: Math.round(JERRYCAN_PRODUCTION_COST * 100) / 100 })
+        .eq('owner_id', ownerId).eq('sector', 'retail')
+        .or('name.ilike.mitungi 20%,name.ilike.mtungi 20%')
+      if (shopCostErr) console.error('Shop can cost sync failed:', shopCostErr.message)
+    }
+
     // Rows already tagged to this factory, plus untagged legacy rows (adopted
     // below by stamping the branch on them).
     let rowsQuery = service
