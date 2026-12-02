@@ -271,12 +271,12 @@ export default function InvestorsPanel({ onOpenTeam }: { onOpenTeam?: () => void
                   <tbody>
                     {([
                       ['Sold since the investment began', money(i.owed.sold, sym)],
-                      ['Paid in cash so far', `${money(i.owed.collected, sym)}${i.amount > 0 ? ` (${Math.round((i.owed.collected / i.amount) * 100)}% of the ${money(i.amount, sym)} invested)` : ''}`],
+                      ['Paid in cash so far', `${money(i.owed.collected, sym)}${0 < i.amount ? ` (${Math.round((i.owed.collected / i.amount) * 100)}% of the ${money(i.amount, sym)} invested)` : ''}`],
                       ['Still to be paid by customers', money(i.owed.outstanding, sym)],
-                      ...(i.owed.cans > 0 ? [[`Of which jerrycans (${i.owed.cans.toLocaleString()})`, money(i.owed.cansOutstanding, sym)] as [string, string]] : []),
+                      ...(0 < i.owed.cans ? [[`Of which jerrycans (${i.owed.cans.toLocaleString()})`, money(i.owed.cansOutstanding, sym)] as [string, string]] : []),
                       ...(i.owed.otherOutstanding > 0 ? [['Of which by-products and other', money(i.owed.otherOutstanding, sym)] as [string, string]] : []),
                       ['Past its due date', money(i.owed.overdue, sym)],
-                      ...(i.owed.oldestDaysOverdue > 0 ? [['Longest overdue', `${i.owed.oldestDaysOverdue} days`] as [string, string]] : []),
+                      ...(0 < i.owed.oldestDaysOverdue ? [['Longest overdue', i.owed.oldestDaysOverdue + ' days'] as [string, string]] : []),
                     ] as [string, string][]).map(([l, v]) => (
                       <tr key={l} style={{ borderTop: '1px solid var(--b)' }}>
                         <th scope="row" style={{ textAlign: 'left', fontWeight: 400, color: 'var(--tx2)', padding: '7px 0' }}>{l}</th>

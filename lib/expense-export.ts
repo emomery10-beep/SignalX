@@ -109,7 +109,8 @@ async function buildPdf(rows: ExpenseRow[], p: ExportParams): Promise<Buffer> {
   const H = doc.internal.pageSize.getHeight()
   const M = 14
   const sym = /^[\x20-\x7E]*$/.test(p.sym) ? p.sym : ''
-  const fmt = (n: number) => `${sym}${sym && /\w$/.test(sym) ? ' ' : ''}${money(n)}`
+  const symSpace = sym && /\w$/.test(sym) ? sym + ' ' : sym
+  const fmt = (n: number) => symSpace + money(n)
   const total = rows.reduce((s, r) => s + Number(r.amount), 0)
 
   let y = M

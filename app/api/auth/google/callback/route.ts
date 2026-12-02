@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
 
   // ── Google Drive (expense exports) — separate table, never touches connected_sources ──
   if (purpose === 'drive') {
-    const back = (q: string) => NextResponse.redirect(new URL(`/intelligence?tab=cfo&sub=expenses&drive=${q}`, request.url))
+    const back = (q: string) => NextResponse.redirect(new URL('/intelligence?tab=cfo&sub=expenses&drive=' + q, request.url))
     // The state is unsigned, so bind the grant to the person actually signed in.
     const { data: { user: sessionUser } } = await createClient().auth.getUser()
     if (!sessionUser || sessionUser.id !== userId) return back('error')

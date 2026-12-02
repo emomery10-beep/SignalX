@@ -125,10 +125,10 @@ export default function InvestorPage() {
                       ['Sold since you invested', money(i.owed.sold)],
                       ['Paid in cash so far', money(i.owed.collected)],
                       ['Still to be paid', money(i.owed.outstanding)],
-                      ...(i.owed.cans > 0 ? [[`Of which jerrycans (${i.owed.cans.toLocaleString()})`, money(i.owed.cansOutstanding)] as [string, string]] : []),
+                      ...(0 < i.owed.cans ? [[`Of which jerrycans (${i.owed.cans.toLocaleString()})`, money(i.owed.cansOutstanding)] as [string, string]] : []),
                       ...(i.owed.otherOutstanding > 0 ? [['Of which by-products and other', money(i.owed.otherOutstanding)] as [string, string]] : []),
                       ['Past its due date', money(i.owed.overdue)],
-                      ...(i.owed.oldestDaysOverdue > 0 ? [['Longest overdue', `${i.owed.oldestDaysOverdue} days`] as [string, string]] : []),
+                      ...(0 < i.owed.oldestDaysOverdue ? [['Longest overdue', i.owed.oldestDaysOverdue + ' days'] as [string, string]] : []),
                       ['Deliveries awaiting payment', String(i.owed.deliveries)],
                     ] as [string, string][]).map(([l, v]) => (
                       <tr key={l} style={{ borderTop: '1px solid var(--b)' }}>
