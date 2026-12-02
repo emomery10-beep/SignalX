@@ -12,6 +12,14 @@ interface Investment {
   payments: { paid_at: string; amount: number; note: string | null }[]
   return: { invested: number; received: number; earned: number; owing: number; returnPct: number | null; paidBackPct: number; lines: Line[]; notes: string[] }
   company: { since: string; revenue: number; gross_profit: number; net_profit: number } | null
+  owed: Owed | null
+  earned_split: { collected: number; not_collected: number } | null
+}
+// Sold-but-unpaid totals for this deal's scope. Totals only: no buyer names reach the investor.
+interface Owed {
+  sold: number; collected: number; outstanding: number; overdue: number; oldestDaysOverdue: number
+  cans: number; cansOutstanding: number; otherOutstanding: number; deliveries: number
+  aging: { current: number; overdue_30: number; overdue_60: number; overdue_90: number }
 }
 interface Payload { investments: Investment[]; currency_symbol: string | null; error?: string }
 
@@ -100,6 +108,47 @@ export default function InvestorPage() {
             </div>
 
             <p style={{ fontSize: 16, lineHeight: 1.5 }}>{headline(i)}</p>
+
+            {i.owed && i.owed.outstanding > 0 && (
+              <div role="group" aria-labelledby={`owed-${i.id}`} style={{ padding: 16, borderRadius: 12, border: '1px solid var(--b2)', background: 'var(--ev)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div>
+                  <h3 id={`owed-${i.id}`} style={{ fontSize: 14, fontWeight: 700 }}>Sold, awaiting payment</h3>
+                  <p style={{ fontSize: 26, fontWeight: 700, letterSpacing: '-0.02em', marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{money(i.owed.outstanding)}</p>
+                  <p style={{ fontSize: 13, color: 'var(--tx2)', marginTop: 2, lineHeight: 1.5 }}>
+                    These goods have left the factory and been sold, but the customers have not paid yet. The profit on them is in your earned figure above; the cash has not come in.
+                  </p>
+                </div>
+                <table style={{ display: 'table', width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+                  <caption style={{ position: 'absolute', left: -9999 }}>Sales not yet paid for</caption>
+                  <tbody>
+                    {([
+                      ['Sold since you invested', money(i.owed.sold)],
+                      ['Paid in cash so far', money(i.owed.collected)],
+                      ['Still to be paid', money(i.owed.outstanding)],
+                      ...(i.owed.cans > 0 ? [[`Of which jerrycans (${i.owed.cans.toLocaleString()})`, money(i.owed.cansOutstanding)] as [string, string]] : []),
+                      ...(i.owed.otherOutstanding > 0 ? [['Of which by-products and other', money(i.owed.otherOutstanding)] as [string, string]] : []),
+                      ['Past its due date', money(i.owed.overdue)],
+                      ...(i.owed.oldestDaysOverdue > 0 ? [['Longest overdue', `${i.owed.oldestDaysOverdue} days`] as [string, string]] : []),
+                      ['Deliveries awaiting payment', String(i.owed.deliveries)],
+                    ] as [string, string][]).map(([l, v]) => (
+                      <tr key={l} style={{ borderTop: '1px solid var(--b)' }}>
+                        <th scope="row" style={{ textAlign: 'left', fontWeight: 400, color: 'var(--tx2)', padding: '8px 0' }}>{l}</th>
+                        <td style={{ textAlign: 'right', fontWeight: 600, padding: '8px 0', fontVariantNumeric: 'tabular-nums' }}>{v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p style={{ fontSize: 12, color: 'var(--tx3)', lineHeight: 1.5 }}>
+                  Due dates follow a standard 14 days after each delivery unless the business has agreed a different date with the buyer.
+                  Overdue by age: up to 30 days {money(i.owed.aging.overdue_30)}, 31 to 60 days {money(i.owed.aging.overdue_60)}, over 60 days {money(i.owed.aging.overdue_90)}, not yet due {money(i.owed.aging.current)}.
+                </p>
+                {i.earned_split && (
+                  <p style={{ fontSize: 13, color: 'var(--tx2)', lineHeight: 1.5, paddingTop: 8, borderTop: '1px solid var(--b)' }}>
+                    Of your earned {money(i.return.earned)}, about <strong style={{ color: 'var(--tx)' }}>{money(i.earned_split.collected)}</strong> is backed by cash already received and about <strong style={{ color: 'var(--tx)' }}>{money(i.earned_split.not_collected)}</strong> depends on customers who have not yet paid. This is an estimate, split in proportion to the cash collected.
+                  </p>
+                )}
+              </div>
+            )}
 
             <table style={{ display: 'table', width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
               <caption style={{ position: 'absolute', left: -9999 }}>How your return is worked out</caption>

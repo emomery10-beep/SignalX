@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { resolveInvestor } from '@/lib/investor-access'
 import { investmentReturn } from '@/lib/investor-figures'
+import { scopeOwed } from '@/lib/investor-owed'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -31,6 +32,11 @@ export async function GET() {
     const payments = (pays || []).filter((p: any) => p.investment_id === r.id)
     const { result, figures } = await investmentReturn(db, ownerId, r, payments.map((p: any) => ({ paid_at: p.paid_at, amount: Number(p.amount) })), today)
     currency = figures.currencySymbol
+    // Sold-but-unpaid for this deal's scope (totals only), and his earned profit split by cash collected.
+    const owed = await scopeOwed(db, ownerId, r, today).catch(() => null)
+    const businessLinked = r.type === 'equity' || r.type === 'revenue_share' || r.type === 'profit_share'
+    const earnedCollected = owed && businessLinked && owed.collectedShare != null && result.earned > 0
+      ? Math.round(result.earned * owed.collectedShare) : null
     const scopeLabel = r.segment === 'retail' ? 'Retail' : r.segment === 'factory'
       ? (locs?.find((l: any) => l.id === r.factory_location_id)?.name || 'Factory') : 'Whole business'
     return {
@@ -38,6 +44,9 @@ export async function GET() {
       scope: scopeLabel, terms: r.terms,
       payments: payments.map((p: any) => ({ paid_at: p.paid_at, amount: Number(p.amount), note: p.note })),
       return: result,
+      owed,
+      // Estimate: his earned profit split in proportion to the share of sales value already collected in cash.
+      earned_split: earnedCollected == null ? null : { collected: earnedCollected, not_collected: Math.round(result.earned) - earnedCollected },
       // Business headline only when the owner allows it for this investor.
       company: r.show_company_figures
         ? { since: r.invested_at, revenue: figures.revenue, gross_profit: figures.grossProfit, net_profit: figures.netProfit }
