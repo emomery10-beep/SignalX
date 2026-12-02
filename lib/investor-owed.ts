@@ -81,3 +81,15 @@ export async function scopeOwed(db: SupabaseClient, ownerId: string, inv: Scoped
     collectedShare: sold > 0 ? Math.max(0, Math.min(1, (sold - outstanding) / sold)) : null,
   }
 }
+
+/**
+ * Splits an investor's earned profit into the part backed by cash already collected and the part that
+ * still depends on unpaid sales — an estimate, in proportion to the share of sales value collected.
+ * Only for deals that earn from the business (equity / revenue share / profit share).
+ */
+export function earnedSplit(type: string, earned: number, owed: OwedSummary | null): { collected: number; not_collected: number } | null {
+  const businessLinked = type === 'equity' || type === 'revenue_share' || type === 'profit_share'
+  if (!owed || !businessLinked || owed.collectedShare == null || !(earned > 0)) return null
+  const collected = Math.round(earned * owed.collectedShare)
+  return { collected, not_collected: Math.round(earned) - collected }
+}

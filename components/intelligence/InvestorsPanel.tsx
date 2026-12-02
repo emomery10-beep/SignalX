@@ -12,6 +12,22 @@ interface Item {
   show_company_figures: boolean; currency_symbol: string
   payments: { id: string; paid_at: string; amount: number; note: string | null }[]
   return: { earned: number; received: number; owing: number; returnPct: number | null; lines: Line[]; notes: string[] }
+  owed?: {
+    sold: number; collected: number; outstanding: number; overdue: number; oldestDaysOverdue: number
+    cans: number; cansOutstanding: number; otherOutstanding: number; deliveries: number
+  } | null
+  earned_split?: { collected: number; not_collected: number } | null
+}
+
+// The shared return lines are written to the investor ("you"). On the owner's screen they must read as
+// the investor's money, or "Owing to you" looks like someone owes the owner.
+const OWNER_LABEL: Record<string, string> = {
+  'Owing to you': 'Owed to investor',
+  'Earned since you invested': 'Earned by investor so far',
+  'Received': 'Paid to investor',
+  'Your share of profit since you invested': 'Investor\u2019s share of profit so far',
+  'Paid out to you': 'Paid out to investor',
+  'Profit share not yet paid out': 'Share not yet paid out',
 }
 interface Factory { id: string; name: string }
 
@@ -236,7 +252,7 @@ export default function InvestorsPanel({ onOpenTeam }: { onOpenTeam?: () => void
               <tbody>
                 {r.lines.map(l => (
                   <tr key={l.label} style={{ borderTop: '1px solid var(--b)' }}>
-                    <th scope="row" style={{ textAlign: 'left', fontWeight: 400, color: 'var(--tx2)', padding: '8px 0' }}>{l.label}</th>
+                    <th scope="row" style={{ textAlign: 'left', fontWeight: 400, color: 'var(--tx2)', padding: '8px 0' }}>{OWNER_LABEL[l.label] || l.label}</th>
                     <td style={{ textAlign: 'right', fontWeight: 600, padding: '8px 0', fontVariantNumeric: 'tabular-nums' }}>
                       {l.kind === 'money' ? money(Number(l.value), sym) : l.kind === 'pct' ? `${l.value}%` : String(l.value)}
                     </td>
@@ -244,6 +260,38 @@ export default function InvestorsPanel({ onOpenTeam }: { onOpenTeam?: () => void
                 ))}
               </tbody>
             </table>
+            {i.owed && i.owed.outstanding > 0 && (
+              <div role="group" aria-label="Sales not yet paid for" style={{ padding: 14, borderRadius: 12, border: '1px solid var(--b2)', background: 'var(--ev)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <h4 style={{ fontSize: 14, fontWeight: 700 }}>Sold, awaiting payment: {money(i.owed.outstanding, sym)}</h4>
+                <p style={{ fontSize: 13, color: 'var(--tx2)', lineHeight: 1.5 }}>
+                  The investor&rsquo;s earned figure counts a sale as soon as the goods leave. Here is how much of that has actually been paid for.
+                </p>
+                <table style={{ display: 'table', width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+                  <caption style={{ position: 'absolute', left: -9999 }}>Sales not yet paid for</caption>
+                  <tbody>
+                    {([
+                      ['Sold since the investment began', money(i.owed.sold, sym)],
+                      ['Paid in cash so far', `${money(i.owed.collected, sym)}${i.amount > 0 ? ` (${Math.round((i.owed.collected / i.amount) * 100)}% of the ${money(i.amount, sym)} invested)` : ''}`],
+                      ['Still to be paid by customers', money(i.owed.outstanding, sym)],
+                      ...(i.owed.cans > 0 ? [[`Of which jerrycans (${i.owed.cans.toLocaleString()})`, money(i.owed.cansOutstanding, sym)] as [string, string]] : []),
+                      ...(i.owed.otherOutstanding > 0 ? [['Of which by-products and other', money(i.owed.otherOutstanding, sym)] as [string, string]] : []),
+                      ['Past its due date', money(i.owed.overdue, sym)],
+                      ...(i.owed.oldestDaysOverdue > 0 ? [['Longest overdue', `${i.owed.oldestDaysOverdue} days`] as [string, string]] : []),
+                    ] as [string, string][]).map(([l, v]) => (
+                      <tr key={l} style={{ borderTop: '1px solid var(--b)' }}>
+                        <th scope="row" style={{ textAlign: 'left', fontWeight: 400, color: 'var(--tx2)', padding: '7px 0' }}>{l}</th>
+                        <td style={{ textAlign: 'right', fontWeight: 600, padding: '7px 0', fontVariantNumeric: 'tabular-nums' }}>{v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {i.earned_split && (
+                  <p style={{ fontSize: 13, color: 'var(--tx2)', lineHeight: 1.5, paddingTop: 8, borderTop: '1px solid var(--b)' }}>
+                    Of the investor&rsquo;s earned {money(r.earned, sym)}, about <strong style={{ color: 'var(--tx)' }}>{money(i.earned_split.collected, sym)}</strong> is backed by cash already received and about <strong style={{ color: 'var(--tx)' }}>{money(i.earned_split.not_collected, sym)}</strong> depends on customers who have not yet paid. This is an estimate, split in proportion to the cash collected. The investor sees this same breakdown on their own page.
+                  </p>
+                )}
+              </div>
+            )}
             {r.notes.length > 0 && <div role="status" style={{ padding: '8px 12px', borderRadius: 10, background: 'var(--ev)', fontSize: 13, color: 'var(--tx2)' }}>{r.notes.map((n, k) => <div key={k}>{n}</div>)}</div>}
 
             {payFor === i.id && (

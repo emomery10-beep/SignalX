@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { resolveOwner } from '@/lib/investor-access'
 import { validateTerms, INVESTMENT_TYPES } from '@/lib/investor-terms'
 import { investmentReturn } from '@/lib/investor-figures'
+import { scopeOwed, earnedSplit } from '@/lib/investor-owed'
+import { createServiceClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -36,7 +38,10 @@ export async function GET() {
   const items = await Promise.all((rows || []).map(async (r: any) => {
     const payments = (pays || []).filter((p: any) => p.investment_id === r.id)
     const { result, figures } = await investmentReturn(db, ownerId, r, payments.map((p: any) => ({ paid_at: p.paid_at, amount: Number(p.amount) })), t)
-    return { ...r, amount: Number(r.amount), payments, return: result, currency_symbol: figures.currencySymbol }
+    // Sold-but-unpaid for this deal's scope. Service client because the capture/payment tables are owner-scoped
+    // by owner_id in the query itself (the same way the CFO snapshot reads them).
+    const owed = await scopeOwed(createServiceClient(), ownerId, r, t).catch(() => null)
+    return { ...r, amount: Number(r.amount), payments, return: result, currency_symbol: figures.currencySymbol, owed, earned_split: earnedSplit(r.type, result.earned, owed) }
   }))
   // Equity can't legitimately exceed 100% across holders — surface it to the owner only.
   const equityPct = items.filter((i: any) => i.type === 'equity' && i.status === 'active' && i.segment === 'all')
