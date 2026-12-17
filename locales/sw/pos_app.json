@@ -956,7 +956,6 @@
   "so_att_low": "{name} inaisha: zimebaki {n} {unit}",
   "so_att_expiring": "{name} inaisha muda tarehe {date}",
   "so_act_view": "Angalia",
-  "so_t_dispatched": "Madumu yaliyotoka",
   "so_sub_dispatches": "Usafirishaji: {n}",
   "so_t_dispatch_value": "Thamani iliyotoka",
   "so_t_awaiting": "Yanasubiri idhini",
@@ -967,7 +966,6 @@
   "so_sub_no_materials": "Hakuna malighafi zilizowekwa bado",
   "so_att_approvals": "Usafirishaji unaosubiri idhini yako: {n}",
   "so_act_review": "Kagua",
-  "so_chart_dispatch_days": "Madumu yaliyotoka, siku 7 zilizopita",
   "so_t_avg_bill": "Wastani wa bili",
   "so_t_best_dish": "Inayouzwa zaidi",
   "so_sub_orders": "Oda: {n}",
@@ -1036,5 +1034,12 @@
   "so_filter_raw": "Malighafi",
   "so_filter_finished": "Bidhaa zilizokamilika",
   "so_filter_byproduct": "Bidhaa za ziada",
-  "so_role_not_saved": "Imehifadhiwa, lakini aina haikuweza kuhifadhiwa bado. Inahitaji usasishaji mdogo wa mfumo."
+  "so_role_not_saved": "Imehifadhiwa, lakini aina haikuweza kuhifadhiwa bado. Inahitaji usasishaji mdogo wa mfumo.",
+  "so_a_product": "Bidhaa",
+  "so_t_other_products": "Bidhaa nyingine",
+  "so_t_sent_out": "Vilivyotoka",
+  "so_sub_no_dispatches": "Bado hakuna usafirishaji",
+  "so_sub_all_products": "Bidhaa zote kwa pamoja",
+  "so_chart_dispatch_of": "{name} iliyotoka, siku 7 zilizopita",
+  "so_chart_dispatch_days_generic": "Vilivyotoka, siku 7 zilizopita"
 }

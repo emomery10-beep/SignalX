@@ -1493,6 +1493,7 @@ export default function POSPage() {
                 inventory={sectorFilteredInventory.map(i => ({ ...i, _role: roleById[i.id]?.role ?? null }))}
                 factoryDispatches={factoryDispatches}
                 pendingApprovals={factoryCaptures.filter((c: any) => c.status === 'pending').length}
+                factoryType={selectedFactoryType ?? locations.find(l => l.kind === 'factory')?.factory_type ?? profileFactoryType}
                 onOpenItem={(id, name) => setFilterModal({ type: 'stock_item', title: name, item_id: id })}
                 onGoTab={(t) => handleSetTab(t as Tab)}
               />

@@ -956,7 +956,6 @@
   "so_att_low": "{name} is running low: {n} {unit} left",
   "so_att_expiring": "{name} expires on {date}",
   "so_act_view": "View",
-  "so_t_dispatched": "Cans sent out",
   "so_sub_dispatches": "Dispatches: {n}",
   "so_t_dispatch_value": "Value sent out",
   "so_t_awaiting": "Waiting for approval",
@@ -967,7 +966,6 @@
   "so_sub_no_materials": "No materials added yet",
   "so_att_approvals": "Dispatches waiting for your approval: {n}",
   "so_act_review": "Review",
-  "so_chart_dispatch_days": "Cans sent out, last 7 days",
   "so_t_avg_bill": "Average bill",
   "so_t_best_dish": "Best seller",
   "so_sub_orders": "Orders: {n}",
@@ -1036,5 +1034,12 @@
   "so_filter_raw": "Raw materials",
   "so_filter_finished": "Finished products",
   "so_filter_byproduct": "By-products",
-  "so_role_not_saved": "Saved, but the type could not be stored yet. It needs a quick system update."
+  "so_role_not_saved": "Saved, but the type could not be stored yet. It needs a quick system update.",
+  "so_a_product": "Product",
+  "so_t_other_products": "Other products",
+  "so_t_sent_out": "Sent out",
+  "so_sub_no_dispatches": "No dispatches yet",
+  "so_sub_all_products": "All products together",
+  "so_chart_dispatch_of": "{name} sent out, last 7 days",
+  "so_chart_dispatch_days_generic": "Sent out, last 7 days"
 }

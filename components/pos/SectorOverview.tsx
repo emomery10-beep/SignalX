@@ -9,6 +9,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useLang } from '@/components/LanguageProvider'
 import { formatMoney } from '@/lib/pos-format'
+import { isWaste, canonProductKey, displayProductName } from '@/lib/factory-stock'
+import { getCostingProfile, isByproductName, isPackagedName, unitNaming } from '@/lib/factory-costing-profiles'
 
 export type OverviewSector = 'retail' | 'factory' | 'salon' | 'repair' | 'restaurant' | 'logistics'
 export const OVERVIEW_SECTORS: OverviewSector[] = ['retail', 'factory', 'salon', 'repair', 'restaurant', 'logistics']
@@ -21,7 +23,7 @@ const NEUTRAL = 'var(--tx)'
 type Tone = 'good' | 'warn' | 'bad' | 'neutral'
 const toneColor = (t: Tone) => (t === 'good' ? GREEN : t === 'warn' ? AMBER : t === 'bad' ? RED : NEUTRAL)
 
-interface Tile { label: string; value: string; sub?: string; tone?: Tone; onClick?: () => void }
+interface Tile { label: string; value: string; unit?: string; sub?: string; tone?: Tone; onClick?: () => void }
 interface Attention { key: string; text: string; tone: Tone; actionLabel?: string; onClick?: () => void }
 interface Bar { label: string; value: number }
 
@@ -37,6 +39,7 @@ interface Props {
   inventory: any[]            // already filtered to this sector
   factoryDispatches: any[]    // approved dispatches in range
   pendingApprovals: number    // factory captures waiting for approval
+  factoryType?: string | null // the selected factory's type (sesame_oil, coconut_oil, water, …) — decides units
   onOpenItem: (id: string, name: string) => void
   onGoTab: (tab: string) => void
 }
@@ -155,19 +158,42 @@ export default function SectorOverview(p: Props) {
         break
       }
       case 'factory': {
-        const qty = p.factoryDispatches.reduce((s, d) => s + (Number(d.quantity) || 0), 0)
-        const money = p.factoryDispatches.reduce((s, d) => s + (Number(d.quantity) || 0) * (Number(d.dispatch_price) || 0), 0)
+        // One tile per product the factory actually dispatched, in that product's own unit. Nothing is
+        // hard-wired to cans: the unit comes from the factory's type (packs / kg of by-product), the
+        // names from what was dispatched. Adding cans to kilograms made "5,633 cans" out of 333 + 5,300 kg.
+        const prof = getCostingProfile(p.factoryType)
+        const pack = unitNaming(prof, prof.defaultUnitLitres).plural
+        const unitFor = (name: string) => (isWaste({ product_name: name }) || isByproductName(prof, name)) ? 'kg' : isPackagedName(prof, name) ? pack : ''
+        const groups = new Map<string, { name: string; qty: number; money: number; n: number; unit: string; byproduct: boolean }>()
+        for (const d of p.factoryDispatches) {
+          const nm = (d.product_name || '').trim() || sc('a_product')
+          const k = canonProductKey(nm)
+          const g = groups.get(k) || { name: displayProductName(nm), qty: 0, money: 0, n: 0, unit: unitFor(nm), byproduct: unitFor(nm) === 'kg' }
+          g.qty += Number(d.quantity) || 0
+          g.money += (Number(d.quantity) || 0) * (Number(d.dispatch_price) || 0)
+          g.n += 1
+          groups.set(k, g)
+        }
+        const ordered = Array.from(groups.values()).sort((a, b) => b.money - a.money || b.qty - a.qty)
+        const shown = ordered.slice(0, 3)
+        const rest = ordered.slice(3)
+        const money = ordered.reduce((s2, g) => s2 + g.money, 0)
+        const round1 = (n: number) => (Math.round(n * 10) / 10).toLocaleString()
+        shown.forEach(g => tiles.push({ label: g.name, value: round1(g.qty), unit: g.unit || undefined, sub: sc('sub_dispatches', { n: g.n }) + ' · ' + fmt(g.money), tone: 'good' }))
+        if (rest.length) tiles.push({ label: sc('t_other_products'), value: String(rest.length), sub: fmt(rest.reduce((s2, g) => s2 + g.money, 0)), tone: 'neutral' })
+        if (ordered.length === 0) tiles.push({ label: sc('t_sent_out'), value: '0', sub: sc('sub_no_dispatches') })
+        tiles.push({ label: sc('t_dispatch_value'), value: fmt(money), sub: ordered.length > 1 ? sc('sub_all_products') : undefined, tone: 'good' })
+        const mainD = p.factoryDispatches.filter(d => unitFor((d.product_name || '').trim()) !== 'kg')
+        const topPack = ordered.find(g => !g.byproduct)
         // Materials = raw / in-production stock. An item's tag decides; items with no tag fall back to "no selling price".
         const materials = p.inventory.filter(i => i._role ? (i._role === 'raw' || i._role === 'bulk') : !(Number(i.sale_price) > 0))
         const matLow = materials.filter(i => i.stock_qty <= i.low_stock_threshold)
-        tiles.push({ label: sc('t_dispatched'), value: String(qty), sub: sc('sub_dispatches', { n: p.factoryDispatches.length }), tone: 'good' })
-        tiles.push({ label: sc('t_dispatch_value'), value: fmt(money), tone: 'good' })
         tiles.push({ label: sc('t_awaiting'), value: String(p.pendingApprovals), sub: p.pendingApprovals ? sc('sub_awaiting_some') : sc('sub_awaiting_none'), tone: p.pendingApprovals ? 'warn' : 'good', onClick: () => p.onGoTab('factory') })
         tiles.push({ label: sc('t_materials'), value: String(matLow.length), sub: materials.length ? sc('sub_materials', { n: materials.length }) : sc('sub_no_materials'), tone: matLow.length ? 'bad' : 'good', onClick: () => p.onGoTab('inventory') })
         if (p.pendingApprovals > 0) attention.push({ key: 'appr', text: sc('att_approvals', { n: p.pendingApprovals }), tone: 'warn', actionLabel: sc('act_review'), onClick: () => p.onGoTab('factory') })
         stockAttention(matLow)
-        chartTitle = sc('chart_dispatch_days'); chartUnit = 'count'
-        bars = dayBars(p.factoryDispatches.map(d => ({ at: d.approved_at || d.created_at, v: Number(d.quantity) || 0 })))
+        chartTitle = topPack ? sc('chart_dispatch_of', { name: topPack.name }) : sc('chart_dispatch_days_generic'); chartUnit = 'count'
+        bars = dayBars(mainD.map(d => ({ at: d.approved_at || d.created_at, v: Number(d.quantity) || 0 })))
         break
       }
       case 'restaurant': {
@@ -271,12 +297,12 @@ export default function SectorOverview(p: Props) {
           const body = (
             <>
               <div style={{ fontSize: 13, color: 'var(--tx3)', marginBottom: 4 }}>{t.label}</div>
-              <div style={{ fontSize: 26, fontWeight: 800, color: toneColor(t.tone || 'neutral'), letterSpacing: '-.02em', overflowWrap: 'anywhere', lineHeight: 1.2 }}>{t.value}</div>
+              <div style={{ fontSize: 26, fontWeight: 800, color: toneColor(t.tone || 'neutral'), letterSpacing: '-.02em', overflowWrap: 'anywhere', lineHeight: 1.2 }}>{t.value}{t.unit && <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--tx3)', marginLeft: 6 }}>{t.unit}</span>}</div>
               {t.sub && <div style={{ fontSize: 13, color: 'var(--tx3)', marginTop: 4 }}>{t.sub}</div>}
             </>
           )
           return t.onClick ? (
-            <button key={i} onClick={t.onClick} className="card-hover" style={{ ...card, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', minHeight: 44 }}>{body}</button>
+            <button key={i} onClick={t.onClick} className="card-hover" style={{ ...card, display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', color: 'inherit', font: 'inherit', cursor: 'pointer', minHeight: 44 }}>{body}</button>
           ) : (
             <div key={i} style={card}>{body}</div>
           )
