@@ -28,7 +28,7 @@ interface Overview {
   value: { raw: number; finished: number; byproduct: number; total: number }
   money: { revenue: number; cogs: number; margin: number; soldUnits: number; byproductSoldCost: number }
   products: { name: string; unit?: string | null; onHand: number; in: number; out: number; lastDispatchPrice: number; role?: string }[]
-  unitNotes?: { converted: number; excluded: { product: string; unit: string; quantity: number; captures: number }[] }
+  unitNotes?: { converted: number; excluded: { product: string; unit: string; quantity: number; captures: number; entries?: { id: string; quantity: number; date: string }[] }[] }
 }
 
 const ROLE_LABEL: Record<string, string> = { raw: 'Raw material', bulk: 'Intermediate', finished: 'Finished', byproduct: 'By-product', other: 'Other' }
@@ -70,6 +70,8 @@ export default function FactoryProductionOverviewPage() {
   const [factoryId, setFactoryId] = useState('')
   const [factoriesReady, setFactoriesReady] = useState(false)
   const ownerPicks = !!session && !session.isPin
+  const [removing, setRemoving] = useState('')
+  const [removeMsg, setRemoveMsg] = useState('')
 
   useEffect(() => {
     if (!authReady || !session) return
@@ -106,6 +108,27 @@ export default function FactoryProductionOverviewPage() {
   useEffect(() => {
     if (authReady && session && factoriesReady) load()
   }, [authReady, session, factoriesReady, load])
+
+  // Removes old entries logged in pieces that sit outside the kg totals. Owner only; the server re-checks every id.
+  const removeEntries = async (e: NonNullable<Overview['unitNotes']>['excluded'][number]) => {
+    if (!session || !e.entries || e.entries.length === 0) return
+    const list = e.entries.map(x => `  • ${x.quantity.toLocaleString()} ${e.unit} on ${x.date || 'an unknown date'}`).join('\n')
+    if (!window.confirm(`Permanently delete ${e.entries.length === 1 ? 'this entry' : `these ${e.entries.length} entries`} of ${e.product || 'an item'}?\n\n${list}\n\nThey are not in the kg totals today, so the totals will not change. This cannot be undone.`)) return
+    const key = `${e.product}-${e.unit}`
+    setRemoving(key); setRemoveMsg('')
+    try {
+      const res = await fetch('/api/pos/factory/unit-entries', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', ...(session.headers as Record<string, string>) },
+        body: JSON.stringify({ ids: e.entries.map(x => x.id) }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) setRemoveMsg(j?.error || 'Could not delete those entries. Please try again.')
+      else if (j.skipped?.length) setRemoveMsg(`Deleted ${j.deleted}. ${j.skipped.length} could not be deleted (${j.skipped[0].reason}).`)
+      await load()
+    } catch { setRemoveMsg('Could not delete those entries. Please try again.') }
+    finally { setRemoving('') }
+  }
 
   const shell = (msg: string) => (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0f172a', color: '#f1f5f9' }}>{msg}</div>
@@ -154,9 +177,26 @@ export default function FactoryProductionOverviewPage() {
         {data.unitNotes && data.unitNotes.excluded.length > 0 && (
           <div role="status" style={{ background: '#451a03', border: `1px solid ${AMBER}`, color: '#fde68a', borderRadius: 12, padding: 16, marginBottom: 20, fontSize: 14, lineHeight: 1.5 }}>
             <strong style={{ display: 'block', marginBottom: 4 }}>Not counted in the kg totals</strong>
-            {data.unitNotes.excluded.map(e => (
-              <div key={`${e.product}-${e.unit}`}>{e.quantity.toLocaleString()} {e.unit} of {e.product || 'an item'} ({e.captures} {e.captures === 1 ? 'entry' : 'entries'}) was logged in {e.unit}, which can&apos;t be added to kilograms. Log it again in kg to include it.</div>
-            ))}
+            {data.unitNotes.excluded.map(e => {
+              const key = `${e.product}-${e.unit}`
+              return (
+                <div key={key} style={{ marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 320px' }}>
+                    {e.quantity.toLocaleString()} {e.unit} of {e.product || 'an item'} ({e.captures} {e.captures === 1 ? 'entry' : 'entries'}) was logged in {e.unit}, which can&apos;t be added to kilograms. Log it again in kg to include it, or delete it.
+                    {e.entries && e.entries.length > 0 && (
+                      <div style={{ fontSize: 12, opacity: 0.8 }}>{e.entries.map(x => `${x.quantity.toLocaleString()} ${e.unit} · ${x.date || 'no date'}`).join('  |  ')}</div>
+                    )}
+                  </div>
+                  {ownerPicks && e.entries && e.entries.length > 0 && (
+                    <button onClick={() => removeEntries(e)} disabled={removing === key}
+                      style={{ ...BTN, background: '#7f1d1d', color: '#fecaca', opacity: removing === key ? 0.6 : 1 }}>
+                      {removing === key ? 'Deleting…' : e.entries.length === 1 ? 'Delete entry' : `Delete ${e.entries.length} entries`}
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+            {removeMsg && <div role="alert" style={{ marginTop: 8, color: '#fecaca' }}>{removeMsg}</div>}
           </div>
         )}
         {ownerPicks && factories.length > 1 && (

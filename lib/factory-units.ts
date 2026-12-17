@@ -46,6 +46,8 @@ export function classifyUnit(raw: string | null | undefined): { dim: UnitDim; fa
 }
 
 export interface UnitCapture {
+  id?: string | null
+  created_at?: string | null
   type?: string | null
   product_name?: string | null
   quantity?: number | string | null
@@ -53,7 +55,11 @@ export interface UnitCapture {
   location_id?: string | null
 }
 
-export interface ExcludedUnits { product: string; unit: string; quantity: number; captures: number }
+export interface ExcludedUnits {
+  product: string; unit: string; quantity: number; captures: number
+  /** The individual entries behind the total, so the person can see and remove them. */
+  entries: { id: string; quantity: number; date: string }[]
+}
 
 export interface NormalizedCaptures<T> {
   captures: T[]
@@ -87,8 +93,9 @@ export function normalizeCaptureUnits<T extends UnitCapture>(
       out.push({ ...c, quantity: (qty * factor) / LITRES_PER_KG_OIL, batch_ref: 'kg' })
     } else if (dim === 'count' && P.kind !== 'count') {
       const key = `${(c.product_name || '').trim().toLowerCase()}|${unit}`
-      const e = excl.get(key) || { product: (c.product_name || '').trim(), unit, quantity: 0, captures: 0 }
+      const e = excl.get(key) || { product: (c.product_name || '').trim(), unit, quantity: 0, captures: 0, entries: [] }
       e.quantity += qty; e.captures += 1
+      if (c.id) e.entries.push({ id: String(c.id), quantity: qty, date: String(c.created_at || '').slice(0, 10) })
       excl.set(key, e)
     } else {
       out.push(c)
@@ -97,11 +104,25 @@ export function normalizeCaptureUnits<T extends UnitCapture>(
   return { captures: out, excluded: Array.from(excl.values()), converted }
 }
 
+/**
+ * The unit a capture starts on. A finished pack of an oil / liquid factory (e.g. "Sesame oil - Jerrycan (20L)") is
+ * counted in pieces, so it starts on "pcs" for output and dispatch; everything else starts on "kg". The person can
+ * still tap any other unit. Count-type factories (bakery, blocks…) are left as they were.
+ */
+export function defaultUnitFor(factoryType: string | null | undefined, captureType: string, productName?: string | null): string {
+  if (captureType !== 'output' && captureType !== 'dispatch') return 'kg'
+  const P = getCostingProfile(factoryType)
+  if (P.kind !== 'count' && isPackagedName(P, productName)) return 'pcs'
+  return 'kg'
+}
+
 /** Units a person may pick when logging this kind of capture, so new mixing cannot start at the till. */
-export function allowedUnitsFor(factoryType: string | null | undefined, captureType: string): string[] | null {
+export function allowedUnitsFor(factoryType: string | null | undefined, captureType: string, productName?: string | null): string[] | null {
   if (!FLOW_TYPES.has(captureType)) return null
   const P = getCostingProfile(factoryType)
   if (P.kind === 'count') return null
+  // A finished pack is counted in pieces — offer that first (the oil / litres options stay for anyone who needs them).
+  if (captureType === 'output' && isPackagedName(P, productName)) return ['pcs', 'litres', 'kg']
   if (captureType === 'output' && P.kind === 'oil') return ['kg', 'litres']
   if (captureType === 'output' && P.kind === 'liquid') return ['litres', 'kg']
   return ['kg', 'tonnes', 'g']

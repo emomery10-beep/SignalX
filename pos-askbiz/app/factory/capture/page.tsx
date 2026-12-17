@@ -7,7 +7,7 @@ import { compressImageToDataUrl } from '@/lib/pos-image-compress'
 import { fetchInventory } from '@/lib/pos-inventory-fetch'
 import { bulkUpsertResourceFromApi, isResourceCacheStale } from '@/lib/pos-resource-cache'
 import { hasPermission } from '@/lib/pos-permissions'
-import { allowedUnitsFor } from '@/lib/factory-units'
+import { allowedUnitsFor, defaultUnitFor } from '@/lib/factory-units'
 import { allowedFactoryProducts, isSeedOnlyStep, resolveFactoryType } from '@/lib/factory-product-rules'
 import { enqueueOfflineWrite, replayOfflineQueue, generateClientTxId, OfflineQueueQuotaError } from '@/lib/pos-offline-queue'
 
@@ -141,6 +141,8 @@ export default function FactoryCapturePage() {
   const [product, setProduct]     = useState('')
   const [quantity, setQuantity]   = useState('')
   const [unit, setUnit]           = useState('kg')
+  // True once the person taps a unit themselves — from then on we never change it for them.
+  const [unitTouched, setUnitTouched] = useState(false)
   const [notes, setNotes]         = useState('')
   const [selectedReason, setSelectedReason] = useState('')
   const [saving, setSaving]       = useState(false)
@@ -191,7 +193,13 @@ export default function FactoryCapturePage() {
   const [lineError, setLineError] = useState('')
   const canAddProductLine = hasPermission(session?.role, 'inventory.manage') && !isSeedOnlyStep(locationFactoryType, captureType)
   // Oil and liquid factories weigh raw material and product (kg / litres), so piece counts can't be mixed into the totals.
-  const unitChoices = allowedUnitsFor(locationFactoryType, captureType) || UNITS.slice(0, 5)
+  const unitChoices = allowedUnitsFor(locationFactoryType, captureType, product) || UNITS.slice(0, 5)
+  // Finished packs (e.g. a 20L sesame jerrycan) start on pieces; raw material and bulk product start on kg.
+  // Applies only until the person picks a unit themselves.
+  useEffect(() => {
+    if (unitTouched || !captureType || captureType === 'packaging') return
+    setUnit(defaultUnitFor(locationFactoryType, captureType, product))
+  }, [product, captureType, locationFactoryType, unitTouched])
   const productOptions = allowedFactoryProducts(locationFactoryType, captureType, inventory.map(i => i.name))
   const [isIntermediate, setIsIntermediate] = useState(false)
 
@@ -339,6 +347,7 @@ export default function FactoryCapturePage() {
     // shows the typeable size field instead of defaulting to something
     // meaningless like "kg".
     setUnit(t === 'packaging' ? '' : 'kg')
+    setUnitTouched(false)
     setMarkSold(false)
     setSalePrice('')
     setBuyerName('')
@@ -429,6 +438,7 @@ export default function FactoryCapturePage() {
     setProduct('')
     setQuantity('')
     setUnit('kg')
+    setUnitTouched(false)
     setNotes('')
     setSelectedReason('')
     setSaveError('')
@@ -700,7 +710,7 @@ export default function FactoryCapturePage() {
             ) : (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: 160 }}>
                 {unitChoices.map(u => (
-                  <button key={u} onClick={() => setUnit(u)} style={{ padding: '4px 10px', borderRadius: 20, border: `1.5px solid ${unit === u ? selectedType.color : 'rgba(255,255,255,0.15)'}`, background: unit === u ? `${selectedType.color}20` : 'transparent', color: unit === u ? selectedType.color : 'rgba(255,255,255,0.5)', fontSize: 11, fontWeight: unit === u ? 700 : 400, cursor: 'pointer' }}>
+                  <button key={u} onClick={() => { setUnit(u); setUnitTouched(true) }} style={{ padding: '4px 10px', borderRadius: 20, border: `1.5px solid ${unit === u ? selectedType.color : 'rgba(255,255,255,0.15)'}`, background: unit === u ? `${selectedType.color}20` : 'transparent', color: unit === u ? selectedType.color : 'rgba(255,255,255,0.5)', fontSize: 11, fontWeight: unit === u ? 700 : 400, cursor: 'pointer' }}>
                     {u}
                   </button>
                 ))}
