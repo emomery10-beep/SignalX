@@ -11,6 +11,7 @@ import { useLang } from '@/components/LanguageProvider'
 import { formatMoney } from '@/lib/pos-format'
 import { isWaste, canonProductKey, displayProductName } from '@/lib/factory-stock'
 import { getCostingProfile, isByproductName, isPackagedName, unitNaming } from '@/lib/factory-costing-profiles'
+import type { BreakdownView } from '@/components/pos/FactoryBreakdown'
 
 export type OverviewSector = 'retail' | 'factory' | 'salon' | 'repair' | 'restaurant' | 'logistics'
 export const OVERVIEW_SECTORS: OverviewSector[] = ['retail', 'factory', 'salon', 'repair', 'restaurant', 'logistics']
@@ -42,6 +43,7 @@ interface Props {
   factoryType?: string | null // the selected factory's type (sesame_oil, coconut_oil, water, …) — decides units
   onOpenItem: (id: string, name: string) => void
   onGoTab: (tab: string) => void
+  onOpenBreakdown?: (view: BreakdownView, title: string) => void // factory tiles open a detail breakdown
 }
 
 const DAY = 86400000
@@ -199,17 +201,18 @@ export default function SectorOverview(p: Props) {
         const rest = ordered.slice(3)
         const money = ordered.reduce((s2, g) => s2 + g.money, 0)
         const round1 = (n: number) => (Math.round(n * 10) / 10).toLocaleString()
-        shown.forEach(g => tiles.push({ label: g.name, value: round1(g.qty), unit: g.unit || undefined, sub: sc('sub_dispatches', { n: g.n }) + ' · ' + fmt(g.money), tone: 'good' }))
-        if (rest.length) tiles.push({ label: sc('t_other_products'), value: String(rest.length), sub: fmt(rest.reduce((s2, g) => s2 + g.money, 0)), tone: 'neutral' })
+        const openBd = (v: BreakdownView, t: string) => (p.onOpenBreakdown ? () => p.onOpenBreakdown!(v, t) : undefined)
+        shown.forEach(g => tiles.push({ label: g.name, value: round1(g.qty), unit: g.unit || undefined, sub: sc('sub_dispatches', { n: g.n }) + ' · ' + fmt(g.money), tone: 'good', onClick: openBd({ kind: 'product', name: g.name }, g.name) }))
+        if (rest.length) tiles.push({ label: sc('t_other_products'), value: String(rest.length), sub: fmt(rest.reduce((s2, g) => s2 + g.money, 0)), tone: 'neutral', onClick: openBd({ kind: 'products' }, sc('t_other_products')) })
         if (ordered.length === 0) tiles.push({ label: sc('t_sent_out'), value: '0', sub: sc('sub_no_dispatches') })
-        tiles.push({ label: sc('t_dispatch_value'), value: fmt(money), sub: ordered.length > 1 ? sc('sub_all_products') : undefined, tone: 'good' })
+        tiles.push({ label: sc('t_dispatch_value'), value: fmt(money), sub: ordered.length > 1 ? sc('sub_all_products') : undefined, tone: 'good', onClick: openBd({ kind: 'products' }, sc('t_dispatch_value')) })
         const mainD = p.factoryDispatches.filter(d => unitFor((d.product_name || '').trim()) !== 'kg')
         const topPack = ordered.find(g => !g.byproduct)
         // Materials = raw / in-production stock. An item's tag decides; items with no tag fall back to "no selling price".
         const materials = p.inventory.filter(i => i._role ? (i._role === 'raw' || i._role === 'bulk') : !(Number(i.sale_price) > 0))
         const matLow = materials.filter(i => i.stock_qty <= i.low_stock_threshold)
         tiles.push({ label: sc('t_awaiting'), value: String(p.pendingApprovals), sub: p.pendingApprovals ? sc('sub_awaiting_some') : sc('sub_awaiting_none'), tone: p.pendingApprovals ? 'warn' : 'good', onClick: () => p.onGoTab('factory') })
-        tiles.push({ label: sc('t_materials'), value: String(matLow.length), sub: materials.length ? sc('sub_materials', { n: materials.length }) : sc('sub_no_materials'), tone: matLow.length ? 'bad' : 'good', onClick: () => p.onGoTab('inventory') })
+        tiles.push({ label: sc('t_materials'), value: String(matLow.length), sub: materials.length ? sc('sub_materials', { n: materials.length }) : sc('sub_no_materials'), tone: matLow.length ? 'bad' : 'good', onClick: p.onOpenBreakdown ? openBd({ kind: 'materials' }, sc('t_materials')) : () => p.onGoTab('inventory') })
         if (p.pendingApprovals > 0) attention.push({ key: 'appr', text: sc('att_approvals', { n: p.pendingApprovals }), tone: 'warn', actionLabel: sc('act_review'), onClick: () => p.onGoTab('factory') })
         stockAttention(matLow)
         chartTitle = topPack ? sc('chart_dispatch_of', { name: topPack.name }) : sc('chart_dispatch_days_generic'); chartUnit = 'count'

@@ -7,6 +7,7 @@ import ServiceJobsTab from '@/components/pos/ServiceJobsTab'
 import { itemRoleOf, isMaterialRole, ITEM_ROLES, type ItemRole } from '@/lib/inventory-role'
 import StockCountPanel from '@/components/pos/StockCountPanel'
 import SectorOverview, { OVERVIEW_SECTORS, type OverviewSector } from '@/components/pos/SectorOverview'
+import FactoryBreakdown, { type BreakdownView } from '@/components/pos/FactoryBreakdown'
 import PurchaseOrdersTab from '@/components/pos/PurchaseOrdersTab'
 import AuditTab from '@/components/pos/AuditTab'
 import RestaurantTab from '@/components/pos/RestaurantTab'
@@ -163,7 +164,7 @@ interface Location {
 }
 type Tab = 'overview' | 'services' | 'staff' | 'staff_templates' | 'inventory' | 'branches' | 'audit' | 'map' | 'operations' | 'captures' | 'approvals' | 'intelligence' | 'logistics' | 'customers' | 'promotions' | 'loyalty' | 'returns' | 'reports' | 'purchase_orders' | 'gift_cards' | 'integrations' | 'restaurant' | 'repair' | 'salon' | 'retail' | 'factory' | 'payments'
 type DateRange = 'today' | 'yesterday' | 'last7' | 'last30' | 'custom'
-type FilterModalType = { type: 'sales' | 'refunds' | 'low_stock' | 'cashier_detail' | 'gross_profit' | 'margin' | 'avg_sale' | 'staff_overview' | 'stock_item' | 'payment_breakdown' | 'branch_detail' | 'customer_history' | 'product_history'; title: string; cashier_id?: string; item_id?: string; payment_type?: string; branch_id?: string; customer_phone?: string; product_name?: string } | null
+type FilterModalType = { type: 'sales' | 'refunds' | 'low_stock' | 'cashier_detail' | 'gross_profit' | 'margin' | 'avg_sale' | 'staff_overview' | 'stock_item' | 'payment_breakdown' | 'branch_detail' | 'customer_history' | 'product_history' | 'factory_breakdown'; title: string; fb_view?: BreakdownView; cashier_id?: string; item_id?: string; payment_type?: string; branch_id?: string; customer_phone?: string; product_name?: string } | null
 type TxDetailType = Transaction | null
 
 const SECTOR_BADGE_COLOR: Record<string, string> = { restaurant: '#d08a59', repair: '#6366f1', salon: '#ec4899', retail: '#22c55e', logistics: '#0891b2', factory: '#64748b' }
@@ -1498,6 +1499,7 @@ export default function POSPage() {
                 factoryType={selectedFactoryType ?? locations.find(l => l.kind === 'factory')?.factory_type ?? profileFactoryType}
                 onOpenItem={(id, name) => setFilterModal({ type: 'stock_item', title: name, item_id: id })}
                 onGoTab={(t) => handleSetTab(t as Tab)}
+                onOpenBreakdown={(v, t) => setFilterModal({ type: 'factory_breakdown', title: t, fb_view: v })}
               />
             )}
             {/* Generic cross-sector KPIs — only when "All sectors" is selected */}
@@ -4695,6 +4697,19 @@ export default function POSPage() {
             })()}
 
             {/* Stock item deep-dive */}
+            {filterModal.type === 'factory_breakdown' && filterModal.fb_view && (
+              <FactoryBreakdown
+                key={filterModal.title}
+                start={filterModal.fb_view}
+                currencySymbol={currencySymbol}
+                dispatches={factoryDispatches}
+                inventory={sectorFilteredInventory.map(i => ({ ...i, _role: roleById[i.id]?.role ?? null }))}
+                rangeStart={dateRangeDetails.start}
+                rangeEnd={dateRangeDetails.end}
+                locationId={selectedLocation}
+                factoryType={selectedFactoryType ?? locations.find(l => l.kind === 'factory')?.factory_type ?? profileFactoryType}
+              />
+            )}
             {filterModal.type === 'stock_item' && (() => {
               const item = inventory.find(i => i.id === filterModal.item_id)
               if (!item) return <div style={{ fontSize: 15, color: 'var(--tx3)', padding: 20, textAlign: 'center' }}>{tc('pos_app.item_not_found')}</div>
