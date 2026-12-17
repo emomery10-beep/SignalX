@@ -1025,5 +1025,16 @@
   "so_action_material_low": "{name} inaisha (zimebaki {n} {unit}). Agiza zaidi kabla haijaisha.",
   "so_filter_materials": "Haziuzwi",
   "so_not_for_sale_short": "Haiuzwi",
-  "so_add_cost": "Weka gharama"
+  "so_add_cost": "Weka gharama",
+  "so_role_label": "Aina",
+  "so_role_auto": "Otomatiki (kisia kutoka jina)",
+  "so_role_raw": "Malighafi",
+  "so_role_bulk": "Inaendelea kutengenezwa",
+  "so_role_finished": "Bidhaa iliyokamilika",
+  "so_role_byproduct": "Bidhaa ya ziada",
+  "so_role_other": "Nyingine",
+  "so_filter_raw": "Malighafi",
+  "so_filter_finished": "Bidhaa zilizokamilika",
+  "so_filter_byproduct": "Bidhaa za ziada",
+  "so_role_not_saved": "Imehifadhiwa, lakini aina haikuweza kuhifadhiwa bado. Inahitaji usasishaji mdogo wa mfumo."
 }

@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
 
   const service = createServiceClient()
   const body = await req.json()
-  const { name, sku, cost_price, sale_price, stock_qty, low_stock_threshold, unit, sector, expiry_date, batch_number, supplier, brand, category, image } = body
+  const { name, sku, cost_price, sale_price, stock_qty, low_stock_threshold, unit, sector, expiry_date, batch_number, supplier, brand, category, image, item_role } = body
   const locationId = auth.locationId || body.location_id || null
 
   if (!name?.trim()) return NextResponse.json({ error: 'name required' }, { status: 400 })
@@ -91,9 +91,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const { data, error } = await service
-    .from('inventory')
-    .insert({
+  const row: Record<string, unknown> = {
       owner_id:            auth.ownerId,
       location_id:         locationId,
       image_url:           imageUrl,
@@ -110,12 +108,22 @@ export async function POST(req: NextRequest) {
       supplier:            supplier?.trim() || null,
       brand:               brand?.trim() || null,
       category:            category?.trim() || null,
-    })
-    .select()
-    .single()
+  }
+  // item_role needs the 20261217000001 migration. Only sent when the owner chose one, and
+  // dropped (not failed) if the column isn't there yet, so adding a product never breaks.
+  const ROLES = ['raw', 'bulk', 'finished', 'byproduct', 'other']
+  const wantsRole = typeof item_role === 'string' && ROLES.includes(item_role)
+  if (wantsRole) row.item_role = item_role
+  let { data, error } = await service.from('inventory').insert(row).select().single()
+  let roleSaved = wantsRole
+  if (error && wantsRole && /item_role/.test(error.message)) {
+    delete row.item_role
+    roleSaved = false
+    ;({ data, error } = await service.from('inventory').insert(row).select().single())
+  }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ product: data })
+  return NextResponse.json({ product: data, ...(wantsRole && !roleSaved ? { warning: 'item_role_unavailable' } : {}) })
 }
 
 // POST bulk — add multiple products in one round-trip (used by template import) — fix #5
@@ -210,23 +218,35 @@ export async function PATCH(req: NextRequest) {
   }
 
   // General field update — whitelist writable fields
-  const allowed = ['name', 'sku', 'cost_price', 'sale_price', 'stock_qty', 'low_stock_threshold', 'unit', 'active', 'sector', 'expiry_date', 'batch_number', 'supplier', 'brand', 'category']
+  const allowed = ['name', 'sku', 'cost_price', 'sale_price', 'stock_qty', 'low_stock_threshold', 'unit', 'active', 'sector', 'expiry_date', 'batch_number', 'supplier', 'brand', 'category', 'item_role']
   const updates: Record<string, unknown> = {}
   for (const key of allowed) {
     if (fields[key] !== undefined) updates[key] = fields[key]
   }
+  if (updates.item_role !== undefined && updates.item_role !== null && !['raw', 'bulk', 'finished', 'byproduct', 'other'].includes(String(updates.item_role))) {
+    return NextResponse.json({ error: 'invalid item_role' }, { status: 400 })
+  }
+  if (updates.item_role === '') updates.item_role = null
 
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 })
   }
 
-  const { data, error } = await service
+  let { data, error } = await service
     .from('inventory')
     .update(updates)
     .eq('id', id)
     .eq('owner_id', ownerId)
     .select()
     .single()
+  let roleDropped = false
+  if (error && 'item_role' in updates && /item_role/.test(error.message)) {
+    // Column not migrated yet: save everything else and say the tag wasn't stored.
+    delete updates.item_role
+    roleDropped = true
+    if (Object.keys(updates).length === 0) return NextResponse.json({ error: 'item_role_unavailable' }, { status: 409 })
+    ;({ data, error } = await service.from('inventory').update(updates).eq('id', id).eq('owner_id', ownerId).select().single())
+  }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
@@ -237,5 +257,5 @@ export async function PATCH(req: NextRequest) {
       metadata: { product_name: (data as any)?.name, new_qty: updates.stock_qty } })
   }
 
-  return NextResponse.json({ product: data })
+  return NextResponse.json({ product: data, ...(roleDropped ? { warning: 'item_role_unavailable' } : {}) })
 }

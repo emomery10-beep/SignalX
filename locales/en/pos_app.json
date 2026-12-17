@@ -1025,5 +1025,16 @@
   "so_action_material_low": "{name} is running low ({n} {unit} left). Order more before it runs out.",
   "so_filter_materials": "Not for sale",
   "so_not_for_sale_short": "Not for sale",
-  "so_add_cost": "Add cost"
+  "so_add_cost": "Add cost",
+  "so_role_label": "Type",
+  "so_role_auto": "Automatic (guess from name)",
+  "so_role_raw": "Raw material",
+  "so_role_bulk": "In production",
+  "so_role_finished": "Finished product",
+  "so_role_byproduct": "By-product",
+  "so_role_other": "Other",
+  "so_filter_raw": "Raw materials",
+  "so_filter_finished": "Finished products",
+  "so_filter_byproduct": "By-products",
+  "so_role_not_saved": "Saved, but the type could not be stored yet. It needs a quick system update."
 }

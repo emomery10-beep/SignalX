@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import ServiceJobsTab from '@/components/pos/ServiceJobsTab'
+import { itemRoleOf, isMaterialRole, ITEM_ROLES, type ItemRole } from '@/lib/inventory-role'
 import SectorOverview, { OVERVIEW_SECTORS, type OverviewSector } from '@/components/pos/SectorOverview'
 import PurchaseOrdersTab from '@/components/pos/PurchaseOrdersTab'
 import AuditTab from '@/components/pos/AuditTab'
@@ -142,6 +143,7 @@ interface Transaction {
 interface InventoryItem {
   id: string; name: string; sku?: string; sale_price: number; cost_price: number; stock_qty: number; low_stock_threshold: number; unit?: string; last_sold_at: string | null; category?: string; sector?: string | null; active: boolean; location_id?: string; location?: { id: string; name: string } | null;
   expiry_date?: string | null; batch_number?: string | null; supplier?: string | null; brand?: string | null;
+  item_role?: string | null
 }
 // Factory's point of sale — an approved, priced dispatch capture — not a
 // pos_transactions row. See components/pos/FactoryTab.tsx.
@@ -379,15 +381,15 @@ export default function POSPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addProductAction])
 
-  const [newProduct, setNewProduct] = useState({ name: '', sale_price: '', cost_price: '', stock_qty: '', low_stock_threshold: '5', category: '', sku: '', sector: '', expiry_date: '', batch_number: '', supplier: '', brand: '', unit: 'pcs' })
+  const [newProduct, setNewProduct] = useState({ name: '', sale_price: '', cost_price: '', stock_qty: '', low_stock_threshold: '5', category: '', sku: '', sector: '', expiry_date: '', batch_number: '', supplier: '', brand: '', unit: 'pcs', item_role: '' })
   const [addingProduct, setAddingProduct] = useState(false)
   const [invSearch, setInvSearch] = useState('')
   const [invCategory, setInvCategory] = useState('all')
   const [invSector, setInvSector] = useState('all')
-  const [invStockFilter, setInvStockFilter] = useState<'all' | 'low' | 'out' | 'expiring' | 'materials'>('all')
+  const [invStockFilter, setInvStockFilter] = useState<'all' | 'low' | 'out' | 'expiring' | 'materials' | 'raw' | 'finished' | 'byproduct'>('all')
   const [bulkTagging, setBulkTagging] = useState(false)
   const [editingProduct, setEditingProduct] = useState<InventoryItem | null>(null)
-  const [editProduct, setEditProduct] = useState({ name: '', sale_price: '', cost_price: '', stock_qty: '', low_stock_threshold: '', category: '', sector: '', expiry_date: '', batch_number: '', supplier: '', brand: '', unit: 'pcs' })
+  const [editProduct, setEditProduct] = useState({ name: '', sale_price: '', cost_price: '', stock_qty: '', low_stock_threshold: '', category: '', sector: '', expiry_date: '', batch_number: '', supplier: '', brand: '', unit: 'pcs', item_role: '' })
   const [editingProductSubmitting, setEditingProductSubmitting] = useState(false)
   const [restockId, setRestockId] = useState<string | null>(null)
   const [restockQty, setRestockQty] = useState('')
@@ -701,6 +703,14 @@ export default function POSPage() {
   const prevRefunds = prevTransactions.filter(t => (t.status === 'refunded' || t.status === 'partially_refunded') && (selectedSector === 'all' || (t.cashier?.id ? cashierSectorMap[t.cashier.id] === selectedSector : selectedSector === 'retail'))).length
   // Each sector is fully isolated — only items explicitly tagged to the sector are visible.
   // 'all' shows everything so the owner gets a full cross-sector stock view.
+  // Raw / finished / by-product tag per item: the owner's choice if set, else guessed from the name for factory items.
+  const factoryTypeFor = (lid?: string | null) => locations.find(l => l.id === lid)?.factory_type ?? locations.find(l => l.kind === 'factory')?.factory_type
+  const roleById = useMemo(() => {
+    const m: Record<string, { role: ItemRole | null; explicit: boolean }> = {}
+    inventory.forEach(i => { m[i.id] = itemRoleOf(i, factoryTypeFor) })
+    return m
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inventory, locations])
   const sectorFilteredInventory = selectedSector === 'all' ? inventory : inventory.filter(i => i.sector === selectedSector)
   const lowStock = sectorFilteredInventory.filter(i => i.stock_qty <= i.low_stock_threshold && i.stock_qty > 0)
   const outOfStock = sectorFilteredInventory.filter(i => i.stock_qty === 0)
@@ -796,13 +806,14 @@ export default function POSPage() {
     if (invStockFilter === 'low') items = items.filter(i => i.stock_qty > 0 && i.stock_qty <= i.low_stock_threshold)
     if (invStockFilter === 'out') items = items.filter(i => i.stock_qty === 0)
     if (invStockFilter === 'materials') items = items.filter(i => !(i.sale_price > 0))
+    if (invStockFilter === 'raw' || invStockFilter === 'finished' || invStockFilter === 'byproduct') items = items.filter(i => { const r = roleById[i.id]?.role; return invStockFilter === 'raw' ? isMaterialRole(r) : r === invStockFilter })
     if (invStockFilter === 'expiring') items = items.filter(i => {
       if (!i.expiry_date) return false
       const days = Math.floor((new Date(i.expiry_date).getTime() - todayMs) / 86400000)
       return days <= 30
     })
     return items
-  }, [sectorFilteredInventory, invSearch, invCategory, invSector, invStockFilter])
+  }, [sectorFilteredInventory, invSearch, invCategory, invSector, invStockFilter, roleById])
 
   // P&L data
   const plData = useMemo(() => {
@@ -1037,6 +1048,7 @@ export default function POSPage() {
       // Auto-fill the add-product form and open it
       setNewProduct({
         name:                p.name        || '',
+        item_role:           '',
         sale_price:          p.sale_price != null ? String(p.sale_price) : '',
         cost_price:          '',
         stock_qty:           '',
@@ -1065,9 +1077,9 @@ export default function POSPage() {
     if (!newProduct.name || !newProduct.sale_price) return
     setAddingProduct(true)
     try {
-      const res = await fetch('/api/pos/inventory', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: newProduct.name, sale_price: parseFloat(newProduct.sale_price), cost_price: parseFloat(newProduct.cost_price || '0'), stock_qty: parseInt(newProduct.stock_qty || '0'), low_stock_threshold: parseInt(newProduct.low_stock_threshold || '5'), category: newProduct.category, sku: newProduct.sku, sector: newProduct.sector || (selectedSector !== 'all' ? selectedSector : null), expiry_date: newProduct.expiry_date || null, batch_number: newProduct.batch_number || null, supplier: newProduct.supplier || null, brand: newProduct.brand || null, unit: newProduct.unit || 'pcs' }) })
+      const res = await fetch('/api/pos/inventory', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: newProduct.name, sale_price: parseFloat(newProduct.sale_price), cost_price: parseFloat(newProduct.cost_price || '0'), stock_qty: parseInt(newProduct.stock_qty || '0'), low_stock_threshold: parseInt(newProduct.low_stock_threshold || '5'), category: newProduct.category, sku: newProduct.sku, sector: newProduct.sector || (selectedSector !== 'all' ? selectedSector : null), expiry_date: newProduct.expiry_date || null, batch_number: newProduct.batch_number || null, supplier: newProduct.supplier || null, brand: newProduct.brand || null, unit: newProduct.unit || 'pcs', ...(newProduct.item_role ? { item_role: newProduct.item_role } : {}) }) })
       const data = await res.json()
-      if (data.product) { setInventory(prev => [...prev, data.product]); setNewProduct({ name: '', sale_price: '', cost_price: '', stock_qty: '', low_stock_threshold: '5', category: '', sku: '', sector: '', expiry_date: '', batch_number: '', supplier: '', brand: '', unit: 'pcs' }); setShowAddProduct(false); if (tourStep > 0) skipTour('completed'); notify(tc('pos_app.toast_product_added', { name: data.product.name })) }
+      if (data.product) { setInventory(prev => [...prev, data.product]); setNewProduct({ name: '', sale_price: '', cost_price: '', stock_qty: '', low_stock_threshold: '5', category: '', sku: '', sector: '', expiry_date: '', batch_number: '', supplier: '', brand: '', unit: 'pcs', item_role: '' }); setShowAddProduct(false); if (tourStep > 0) skipTour('completed'); notify(tc('pos_app.toast_product_added', { name: data.product.name })) }
     } catch { notify(tc('pos_app.toast_product_add_failed'), false) }
     setAddingProduct(false)
   }
@@ -1089,9 +1101,11 @@ export default function POSPage() {
       updates.brand = editProduct.brand || null
       updates.category = editProduct.category || null
       updates.unit = editProduct.unit || 'pcs'
+      if ((editProduct.item_role || '') !== (editingProduct.item_role || '')) updates.item_role = editProduct.item_role || null
       const res = await fetch('/api/pos/inventory', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editingProduct.id, ...updates }) })
       const data = await res.json()
-      if (data.product) { setInventory(prev => prev.map(i => i.id === editingProduct.id ? data.product : i)); setEditingProduct(null); notify(tc('pos_app.toast_product_updated')) }
+      if (data.product) { setInventory(prev => prev.map(i => i.id === editingProduct.id ? data.product : i)); setEditingProduct(null); data.warning === 'item_role_unavailable' ? notify(tc('pos_app.so_role_not_saved'), false) : notify(tc('pos_app.toast_product_updated')) }
+      else if (data.error === 'item_role_unavailable') notify(tc('pos_app.so_role_not_saved'), false)
       else notify(data.error || tc('pos_app.toast_update_failed'), false)
     } catch { notify(tc('pos_app.toast_product_update_failed'), false) }
     setEditingProductSubmitting(false)
@@ -1476,7 +1490,7 @@ export default function POSPage() {
                 rangeEnd={dateRangeDetails.end}
                 completedTx={completedTx}
                 refundedCount={refundCount}
-                inventory={sectorFilteredInventory}
+                inventory={sectorFilteredInventory.map(i => ({ ...i, _role: roleById[i.id]?.role ?? null }))}
                 factoryDispatches={factoryDispatches}
                 pendingApprovals={factoryCaptures.filter((c: any) => c.status === 'pending').length}
                 onOpenItem={(id, name) => setFilterModal({ type: 'stock_item', title: name, item_id: id })}
@@ -2449,9 +2463,9 @@ export default function POSPage() {
             </div>
             {/* Stock status filter tabs */}
             <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-              {(['all', 'low', 'out', 'expiring', 'materials'] as const).map(f => {
-                const labels: Record<string, string> = { materials: tc('pos_app.so_filter_materials'), all: tc('pos_app.filter_all'), low: tc('pos_app.filter_low_stock'), out: tc('pos_app.filter_out_of_stock'), expiring: tc('pos_app.filter_expiring_soon') }
-                const colors: Record<string, string> = { materials: '#6366f1', all: ACC, low: AMBER, out: RED, expiring: '#f97316' }
+              {(['all', 'low', 'out', 'expiring', 'materials'] as Array<typeof invStockFilter>).concat(sectorFilteredInventory.some(i => roleById[i.id]?.role) ? ['raw', 'finished', 'byproduct'] : []).map(f => {
+                const labels: Record<string, string> = { raw: tc('pos_app.so_filter_raw'), finished: tc('pos_app.so_filter_finished'), byproduct: tc('pos_app.so_filter_byproduct'), materials: tc('pos_app.so_filter_materials'), all: tc('pos_app.filter_all'), low: tc('pos_app.filter_low_stock'), out: tc('pos_app.filter_out_of_stock'), expiring: tc('pos_app.filter_expiring_soon') }
+                const colors: Record<string, string> = { raw: '#6366f1', finished: GREEN, byproduct: '#0891b2', materials: '#6366f1', all: ACC, low: AMBER, out: RED, expiring: '#f97316' }
                 const isActive = invStockFilter === f
                 return (
                   <button key={f} onClick={() => setInvStockFilter(f)} style={{ padding: '5px 12px', borderRadius: 8, border: isActive ? `1.5px solid ${colors[f]}` : '1.5px solid var(--b)', background: isActive ? `${colors[f]}18` : 'transparent', color: isActive ? colors[f] : 'var(--tx3)', fontSize: 14, fontWeight: isActive ? 700 : 400, cursor: 'pointer', fontFamily: 'inherit', transition: 'all .15s' }}>
@@ -2778,6 +2792,12 @@ export default function POSPage() {
                     <label style={{ fontSize: 13, color: 'var(--tx3)', fontWeight: 600 }}>{tc('pos_app.label_expiry_opt')}</label>
                     <input type="date" value={newProduct.expiry_date} onChange={e => setNewProduct(p => ({ ...p, expiry_date: e.target.value }))} style={inputStyle} />
                   </div>
+                  {(selectedSector === 'factory' || newProduct.sector === 'factory') && (
+                    <select value={newProduct.item_role} onChange={e => setNewProduct(p => ({ ...p, item_role: e.target.value }))} aria-label={tc('pos_app.so_role_label')} style={{ ...inputStyle, gridColumn: '1/-1' }}>
+                      <option value="">{tc('pos_app.so_role_label')}: {tc('pos_app.so_role_auto')}</option>
+                      {ITEM_ROLES.map(r => <option key={r} value={r}>{tc('pos_app.so_role_' + r)}</option>)}
+                    </select>
+                  )}
                   {selectedSector !== 'all' ? (
                     <div style={{ gridColumn: '1/-1', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--b)', background: 'var(--ev)', fontSize: 14, color: 'var(--tx2)', display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: 12, fontWeight: 700, color: '#d08a59', background: 'rgba(208,138,89,.12)', padding: '2px 8px', borderRadius: 9999, textTransform: 'uppercase' }}>
@@ -2847,6 +2867,12 @@ export default function POSPage() {
                     <label style={{ fontSize: 13, color: 'var(--tx3)', fontWeight: 600 }}>{tc('pos_app.label_expiry')}</label>
                     <input type="date" value={editProduct.expiry_date} onChange={e => setEditProduct(p => ({ ...p, expiry_date: e.target.value }))} style={inputStyle} />
                   </div>
+                  {(editProduct.sector === 'factory' || editProduct.item_role) && (
+                    <select value={editProduct.item_role} onChange={e => setEditProduct(p => ({ ...p, item_role: e.target.value }))} aria-label={tc('pos_app.so_role_label')} style={{ ...inputStyle, gridColumn: '1/-1' }}>
+                      <option value="">{tc('pos_app.so_role_label')}: {tc('pos_app.so_role_auto')}</option>
+                      {ITEM_ROLES.map(r => <option key={r} value={r}>{tc('pos_app.so_role_' + r)}</option>)}
+                    </select>
+                  )}
                   <select value={editProduct.sector} onChange={e => setEditProduct(p => ({ ...p, sector: e.target.value }))} style={{ ...inputStyle, gridColumn: '1/-1' }}>
                     <option value="">{tc('pos_app.all_sectors_shared')}</option>
                     <option value="retail">🛒 {tc('pos_app.sector_retail_only')}</option>
@@ -2892,6 +2918,7 @@ export default function POSPage() {
                       <div>
                         <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--tx)' }}>
                           {item.name}
+                          {roleById[item.id]?.role && <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, color: 'var(--tx2)', background: 'var(--b)', padding: '1px 6px', borderRadius: 9999 }}>{tc('pos_app.so_role_' + roleById[item.id]!.role)}</span>}
                           {isOut && <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, color: RED, background: 'rgba(220,38,38,.08)', padding: '1px 6px', borderRadius: 9999 }}>{tc('pos_app.badge_out')}</span>}
                           {isLow && <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, color: AMBER, background: 'rgba(234,179,8,.08)', padding: '1px 6px', borderRadius: 9999 }}>{tc('pos_app.badge_low')}</span>}
                           {isExpired && <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, color: RED, background: 'rgba(220,38,38,.1)', padding: '1px 6px', borderRadius: 9999 }}>{tc('pos_app.badge_expired')}</span>}
@@ -2922,7 +2949,7 @@ export default function POSPage() {
                         )}
                       </div>
                       <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-                        <button onClick={() => { setEditingProduct(item); setEditProduct({ name: item.name, sale_price: item.sale_price.toString(), cost_price: (item.cost_price || 0).toString(), stock_qty: item.stock_qty.toString(), low_stock_threshold: item.low_stock_threshold.toString(), category: item.category || '', sector: item.sector || '', expiry_date: item.expiry_date || '', batch_number: item.batch_number || '', supplier: item.supplier || '', brand: item.brand || '', unit: item.unit || 'pcs' }) }} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--b)', background: 'transparent', fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--tx2)' }}>{tc('pos_app.edit')}</button>
+                        <button onClick={() => { setEditingProduct(item); setEditProduct({ name: item.name, sale_price: item.sale_price.toString(), cost_price: (item.cost_price || 0).toString(), stock_qty: item.stock_qty.toString(), low_stock_threshold: item.low_stock_threshold.toString(), category: item.category || '', sector: item.sector || '', expiry_date: item.expiry_date || '', batch_number: item.batch_number || '', supplier: item.supplier || '', brand: item.brand || '', unit: item.unit || 'pcs', item_role: item.item_role || '' }) }} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--b)', background: 'transparent', fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--tx2)' }}>{tc('pos_app.edit')}</button>
                         <button onClick={() => handleDeleteProduct(item)} style={{ padding: '4px 8px', borderRadius: 6, border: 'none', background: 'rgba(220,38,38,.08)', fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', color: RED }}>{tc('pos_app.remove')}</button>
                       </div>
                     </div>
@@ -4666,7 +4693,8 @@ export default function POSPage() {
               const itemSales = completedTx.filter(t => (t.pos_items || []).some(p => p.inventory_id === item.id || p.name === item.name))
               const totalQtySold = itemSales.flatMap(t => (t.pos_items || []).filter(p => p.inventory_id === item.id || p.name === item.name)).reduce((s, p) => s + p.qty, 0)
               const itemRevenue = itemSales.flatMap(t => (t.pos_items || []).filter(p => p.inventory_id === item.id || p.name === item.name)).reduce((s, p) => s + p.unit_price * p.qty, 0)
-              const isInternal = !(item.sale_price > 0)
+              const itemRole = roleById[item.id]?.role ?? null
+              const isInternal = !(item.sale_price > 0) || isMaterialRole(itemRole)
               const isExpiring = item.expiry_date && new Date(item.expiry_date).getTime() < Date.now() + 30 * 86400000
               return (
                 <div>
@@ -4715,6 +4743,7 @@ export default function POSPage() {
                   )}
                   {/* Extra info */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {itemRole && <div style={{ fontSize: 14, color: 'var(--tx2)' }}>{tc('pos_app.so_role_label')}: <strong>{tc('pos_app.so_role_' + itemRole)}</strong></div>}
                     {item.sku && <div style={{ fontSize: 14, color: 'var(--tx2)' }}>{tc('pos_app.sku_label')}: <strong>{item.sku}</strong></div>}
                     {item.category && <div style={{ fontSize: 14, color: 'var(--tx2)' }}>{tc('pos_app.category_label')}: <strong>{item.category}</strong></div>}
                     {item.supplier && <div style={{ fontSize: 14, color: 'var(--tx2)' }}>{tc('pos_app.supplier_label')}: <strong>{item.supplier}</strong></div>}

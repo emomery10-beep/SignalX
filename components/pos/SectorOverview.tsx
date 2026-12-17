@@ -157,8 +157,8 @@ export default function SectorOverview(p: Props) {
       case 'factory': {
         const qty = p.factoryDispatches.reduce((s, d) => s + (Number(d.quantity) || 0), 0)
         const money = p.factoryDispatches.reduce((s, d) => s + (Number(d.quantity) || 0) * (Number(d.dispatch_price) || 0), 0)
-        // Materials = stock items with no selling price (never sold at a till)
-        const materials = p.inventory.filter(i => !(Number(i.sale_price) > 0))
+        // Materials = raw / in-production stock. An item's tag decides; items with no tag fall back to "no selling price".
+        const materials = p.inventory.filter(i => i._role ? (i._role === 'raw' || i._role === 'bulk') : !(Number(i.sale_price) > 0))
         const matLow = materials.filter(i => i.stock_qty <= i.low_stock_threshold)
         tiles.push({ label: sc('t_dispatched'), value: String(qty), sub: sc('sub_dispatches', { n: p.factoryDispatches.length }), tone: 'good' })
         tiles.push({ label: sc('t_dispatch_value'), value: fmt(money), tone: 'good' })
