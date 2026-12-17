@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo, useCallback, Fragment } from 'react'
 import { PACKAGED_NAME, getCostingProfile, unitNaming, isPackagedName, isByproductName, isRawIntakeName, oilKgPerUnit, hasDefaultMachines } from '@/lib/factory-costing-profiles'
 import { useLang } from '@/components/LanguageProvider'
+import FactoryOwedPanel from '@/components/pos/FactoryOwedPanel'
 import { formatMoney } from '@/lib/pos-format'
 import type { StockKind } from '@/lib/factory-stock'
 import { canonProductKey, guessRawPricePerKg, displayProductName } from '@/lib/factory-stock'
@@ -761,6 +762,7 @@ export default function FactoryTab({ currencySymbol, selectedLocation, factoryTy
 
   // The Overview's money numbers come from the CFO snapshot itself (same code, same month), not from a second
   // calculation in this component, so the two screens cannot disagree.
+  const [moneyTick, setMoneyTick] = useState(0)
   const [cfoMoney, setCfoMoney] = useState<null | {
     revenue: number; grossProfit: number; marginPct: number; owed: number; owedOverdue: number; stock: number; unpriced: number
   }>(null)
@@ -782,7 +784,7 @@ export default function FactoryTab({ currencySymbol, selectedLocation, factoryTy
       })
       .catch(() => { if (!cancelled) setCfoMoney(null) })
     return () => { cancelled = true }
-  }, [selectedLocation, previewCaptures])
+  }, [selectedLocation, previewCaptures, moneyTick])
 
   // ── Normalise props ────────────────────────────────────────
   const inv: InventoryItem[] = useMemo(() => Array.isArray(inventory) ? inventory : [], [inventory])
@@ -966,6 +968,11 @@ export default function FactoryTab({ currencySymbol, selectedLocation, factoryTy
               </div>
             ))}
           </div>
+          {!previewCaptures && cfoMoney.owed > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <FactoryOwedPanel currencySymbol={currencySymbol} selectedLocation={selectedLocation} onChanged={() => setMoneyTick(t => t + 1)} />
+            </div>
+          )}
         </div>
       )}
 
