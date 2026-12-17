@@ -12,6 +12,12 @@ export const POS_FUNNEL_EVENTS = [
   'setup_fork_shown',
   'activate_screen_shown',
   'activate_payment_clicked',
+  // Payment confirmed on the activate screen (webhook flipped pos_enabled) —
+  // the missing last step of the funnel, so conversion can be measured.
+  'payment_completed',
+  // "No card? Email us" link on the activate screen — measures how many
+  // vendors are blocked by the card-only checkout outside Kenya.
+  'activate_no_card_clicked',
   'coach_mark_shown',
   // Live since 2026-08-09's architecture change — the /pos paywall (anyone
   // who didn't claim the trial during onboarding) and the first-run tour

@@ -33,6 +33,9 @@ export default function PosActivatePage() {
   const [ownerPin, setOwnerPin] = useState('')
   const [bizType, setBizType]               = useState('')
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  // startPolling is memoised before bizType loads, so read it via a ref.
+  const bizTypeRef = useRef('')
+  useEffect(() => { bizTypeRef.current = bizType }, [bizType])
 
   // Turn any staff drafts into real accounts once payment is confirmed.
   // Idempotent + best-effort — never blocks reaching the "live" screen.
@@ -56,7 +59,11 @@ export default function PosActivatePage() {
         const res = await fetch('/api/billing')
         if (res.ok) {
           const d = await res.json()
-          if (d?.pos?.enabled) { stopPolling(); await provisionTeam(); setPhase('active'); return }
+          if (d?.pos?.enabled) {
+            stopPolling()
+            trackFunnelEvent('payment_completed', { businessType: bizTypeRef.current })
+            await provisionTeam(); setPhase('active'); return
+          }
         }
       } catch { /* transient network error — keep polling */ }
       if (tries >= 30) { stopPolling(); setPhase('pending') } // ~90s, then manual retry
@@ -201,6 +208,9 @@ export default function PosActivatePage() {
                   {tc('pos_setup.activate_seats', { seats })}
                 </div>
               )}
+              <div style={{ fontSize: 14, color: OK, marginTop: 12, fontWeight: 600 }}>
+                {tc('pos_setup.activate_goes_live')}
+              </div>
             </div>
 
             {error && (
@@ -238,6 +248,15 @@ export default function PosActivatePage() {
                     </svg>
                     {tc('pos_setup.activate_pay_card')}
                   </button>
+                )}
+                {!isKenyan && (
+                  <a
+                    href={`mailto:hello@askbiz.co?subject=${encodeURIComponent('Help paying for my AskBiz till')}`}
+                    onClick={() => trackFunnelEvent('activate_no_card_clicked', { businessType: bizType, metadata: { currency } })}
+                    style={{ display: 'block', color: ACC, fontSize: 16, fontWeight: 600, padding: '10px 0', textDecoration: 'underline' }}
+                  >
+                    {tc('pos_setup.activate_no_card')}
+                  </a>
                 )}
                 <button style={{ background: 'none', border: 'none', color: TX3, fontSize: 16, cursor: 'pointer', padding: '10px 0', fontFamily: 'inherit' }} onClick={() => router.push('/pos')}>
                   {tc('pos_setup.activate_back_items')}
