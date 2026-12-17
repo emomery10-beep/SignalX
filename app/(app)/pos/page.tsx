@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import ServiceJobsTab from '@/components/pos/ServiceJobsTab'
-import RepairMetrics from '@/components/pos/RepairMetrics'
+import SectorOverview, { OVERVIEW_SECTORS, type OverviewSector } from '@/components/pos/SectorOverview'
 import PurchaseOrdersTab from '@/components/pos/PurchaseOrdersTab'
 import AuditTab from '@/components/pos/AuditTab'
 import RestaurantTab from '@/components/pos/RestaurantTab'
@@ -384,7 +384,7 @@ export default function POSPage() {
   const [invSearch, setInvSearch] = useState('')
   const [invCategory, setInvCategory] = useState('all')
   const [invSector, setInvSector] = useState('all')
-  const [invStockFilter, setInvStockFilter] = useState<'all' | 'low' | 'out' | 'expiring'>('all')
+  const [invStockFilter, setInvStockFilter] = useState<'all' | 'low' | 'out' | 'expiring' | 'materials'>('all')
   const [bulkTagging, setBulkTagging] = useState(false)
   const [editingProduct, setEditingProduct] = useState<InventoryItem | null>(null)
   const [editProduct, setEditProduct] = useState({ name: '', sale_price: '', cost_price: '', stock_qty: '', low_stock_threshold: '', category: '', sector: '', expiry_date: '', batch_number: '', supplier: '', brand: '', unit: 'pcs' })
@@ -795,6 +795,7 @@ export default function POSPage() {
     if (invSector !== 'all') items = items.filter(i => i.sector === invSector)
     if (invStockFilter === 'low') items = items.filter(i => i.stock_qty > 0 && i.stock_qty <= i.low_stock_threshold)
     if (invStockFilter === 'out') items = items.filter(i => i.stock_qty === 0)
+    if (invStockFilter === 'materials') items = items.filter(i => !(i.sale_price > 0))
     if (invStockFilter === 'expiring') items = items.filter(i => {
       if (!i.expiry_date) return false
       const days = Math.floor((new Date(i.expiry_date).getTime() - todayMs) / 86400000)
@@ -1464,6 +1465,26 @@ export default function POSPage() {
         {/* ══════════════ OVERVIEW TAB ══════════════ */}
         {tab === 'overview' && (
           <div style={{ maxWidth: 900 }}>
+            {/* Sector-specific overview: 4 numbers + what needs attention + 1 chart */}
+            {(OVERVIEW_SECTORS as string[]).includes(selectedSector) && (
+              <SectorOverview
+                sector={selectedSector as OverviewSector}
+                accent={ACC}
+                currencySymbol={currencySymbol}
+                selectedLocation={selectedLocation}
+                rangeStart={dateRangeDetails.start}
+                rangeEnd={dateRangeDetails.end}
+                completedTx={completedTx}
+                refundedCount={refundCount}
+                inventory={sectorFilteredInventory}
+                factoryDispatches={factoryDispatches}
+                pendingApprovals={factoryCaptures.filter((c: any) => c.status === 'pending').length}
+                onOpenItem={(id, name) => setFilterModal({ type: 'stock_item', title: name, item_id: id })}
+                onGoTab={(t) => handleSetTab(t as Tab)}
+              />
+            )}
+            {/* Generic cross-sector KPIs — only when "All sectors" is selected */}
+            {selectedSector === 'all' && (<>
             {/* KPI row */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 12, marginBottom: 24 }}>
               {[
@@ -1509,6 +1530,8 @@ export default function POSPage() {
               </div>
             </div>
 
+            </>)}
+
             {/* Ask AskBiz about POS data */}
             <div style={{ display: 'flex', gap: 8, marginBottom: 24, flexWrap: 'wrap' }}>
               {[
@@ -1527,13 +1550,9 @@ export default function POSPage() {
               ))}
             </div>
 
-            {/* Repair metrics */}
-            {selectedSector === 'repair' && (
-              <RepairMetrics currencySymbol={currencySymbol} selectedLocation={selectedLocation} />
-            )}
 
-            {/* Sales chart (hourly) */}
-            {completedTx.length > 0 && (
+            {/* Sales chart (hourly) — the sector overview has its own chart */}
+            {completedTx.length > 0 && selectedSector === 'all' && (
               <div style={{ ...cardStyle, marginBottom: 24 }}>
                 <div style={sectionLabel}>{tc('pos_app.sales_by_hour')}</div>
                 <MiniBarChart data={hourlyData} color={ACC} height={100} />
@@ -2430,9 +2449,9 @@ export default function POSPage() {
             </div>
             {/* Stock status filter tabs */}
             <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-              {(['all', 'low', 'out', 'expiring'] as const).map(f => {
-                const labels: Record<string, string> = { all: tc('pos_app.filter_all'), low: tc('pos_app.filter_low_stock'), out: tc('pos_app.filter_out_of_stock'), expiring: tc('pos_app.filter_expiring_soon') }
-                const colors: Record<string, string> = { all: ACC, low: AMBER, out: RED, expiring: '#f97316' }
+              {(['all', 'low', 'out', 'expiring', 'materials'] as const).map(f => {
+                const labels: Record<string, string> = { materials: tc('pos_app.so_filter_materials'), all: tc('pos_app.filter_all'), low: tc('pos_app.filter_low_stock'), out: tc('pos_app.filter_out_of_stock'), expiring: tc('pos_app.filter_expiring_soon') }
+                const colors: Record<string, string> = { materials: '#6366f1', all: ACC, low: AMBER, out: RED, expiring: '#f97316' }
                 const isActive = invStockFilter === f
                 return (
                   <button key={f} onClick={() => setInvStockFilter(f)} style={{ padding: '5px 12px', borderRadius: 8, border: isActive ? `1.5px solid ${colors[f]}` : '1.5px solid var(--b)', background: isActive ? `${colors[f]}18` : 'transparent', color: isActive ? colors[f] : 'var(--tx3)', fontSize: 14, fontWeight: isActive ? 700 : 400, cursor: 'pointer', fontFamily: 'inherit', transition: 'all .15s' }}>
@@ -2885,9 +2904,9 @@ export default function POSPage() {
                         {expiryDate && !isExpired && !isExpiringSoon && <div style={{ fontSize: 13, color: 'var(--tx3)' }}>{tc('pos_app.exp_short')} {expiryDate.toLocaleDateString('en-GB')}</div>}
                         {item.last_sold_at && <div style={{ fontSize: 13, color: 'var(--tx3)' }}>{tc('pos_app.last_sold', { date: new Date(item.last_sold_at).toLocaleDateString('en-GB') })}</div>}
                       </div>
-                      <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--tx)', textAlign: 'right' }}>{fmt(currencySymbol, item.sale_price)}</div>
+                      <div style={{ fontSize: item.sale_price > 0 ? 15 : 13, fontWeight: 600, color: item.sale_price > 0 ? 'var(--tx)' : 'var(--tx3)', textAlign: 'right' }}>{item.sale_price > 0 ? fmt(currencySymbol, item.sale_price) : tc('pos_app.so_not_for_sale_short')}</div>
                       <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--tx3)' }}>{fmt(currencySymbol, item.cost_price || 0)}</div>
+                        <div style={{ fontSize: (item.cost_price || 0) > 0 ? 15 : 13, fontWeight: 600, color: 'var(--tx3)' }}>{(item.cost_price || 0) > 0 ? fmt(currencySymbol, item.cost_price || 0) : tc('pos_app.so_add_cost')}</div>
                         {profitPer > 0 && <div style={{ fontSize: 12, color: GREEN }}>+{fmt(currencySymbol, profitPer)}</div>}
                       </div>
                       <div style={{ textAlign: 'right' }}>
@@ -2898,7 +2917,7 @@ export default function POSPage() {
                           </div>
                         ) : (
                           <div onClick={() => { setRestockId(item.id); setRestockQty('') }} style={{ fontSize: 15, fontWeight: 600, color: 'var(--tx)', cursor: 'pointer' }} title={tc('pos_app.click_restock')}>
-                            {item.stock_qty}
+                            {item.stock_qty}{item.unit && item.unit !== 'pcs' ? <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--tx3)', marginLeft: 3 }}>{item.unit}</span> : null}
                           </div>
                         )}
                       </div>
@@ -4647,7 +4666,7 @@ export default function POSPage() {
               const itemSales = completedTx.filter(t => (t.pos_items || []).some(p => p.inventory_id === item.id || p.name === item.name))
               const totalQtySold = itemSales.flatMap(t => (t.pos_items || []).filter(p => p.inventory_id === item.id || p.name === item.name)).reduce((s, p) => s + p.qty, 0)
               const itemRevenue = itemSales.flatMap(t => (t.pos_items || []).filter(p => p.inventory_id === item.id || p.name === item.name)).reduce((s, p) => s + p.unit_price * p.qty, 0)
-              const daysRemaining = totalQtySold > 0 ? Math.round(item.stock_qty / (totalQtySold / Math.max(1, completedTx.length > 0 ? 1 : 1))) : null
+              const isInternal = !(item.sale_price > 0)
               const isExpiring = item.expiry_date && new Date(item.expiry_date).getTime() < Date.now() + 30 * 86400000
               return (
                 <div>
@@ -4656,10 +4675,21 @@ export default function POSPage() {
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: statusColor, flexShrink: 0 }} />
                     <div>
                       <div style={{ fontSize: 15, fontWeight: 700, color: statusColor }}>{isOut ? tc('pos_app.out_of_stock_label') : tc('pos_app.low_stock_remaining', { n: item.stock_qty })}</div>
-                      <div style={{ fontSize: 13, color: 'var(--tx3)' }}>{tc('pos_app.threshold_units', { n: item.low_stock_threshold })}</div>
+                      <div style={{ fontSize: 13, color: 'var(--tx3)' }}>{isInternal && item.unit ? tc('pos_app.so_reorder_at_unit', { n: item.low_stock_threshold, unit: item.unit }) : tc('pos_app.threshold_units', { n: item.low_stock_threshold })}</div>
                     </div>
                   </div>
-                  {/* Detail grid */}
+                  {/* Items with no selling price are materials / ingredients, not products:
+                      show quantity on hand instead of a wall of 0.00 prices. */}
+                  {isInternal ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
+                      <div style={cardStyle}><div style={{ fontSize: 12, color: 'var(--tx3)' }}>{tc('pos_app.so_on_hand')}</div><div style={{ fontSize: 22, fontWeight: 800, color: statusColor }}>{item.stock_qty} <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--tx3)' }}>{item.unit || ''}</span></div></div>
+                      <div style={cardStyle}><div style={{ fontSize: 12, color: 'var(--tx3)' }}>{tc('pos_app.so_reorder_at')}</div><div style={{ fontSize: 22, fontWeight: 800, color: 'var(--tx)' }}>{item.low_stock_threshold} <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--tx3)' }}>{item.unit || ''}</span></div></div>
+                      <div style={{ ...cardStyle, gridColumn: '1 / -1' }}>
+                        <div style={{ fontSize: 14, color: 'var(--tx2)', lineHeight: 1.5 }}>{tc('pos_app.so_not_for_sale')}</div>
+                        {(item.cost_price || 0) > 0 && <div style={{ fontSize: 14, color: 'var(--tx2)', marginTop: 6 }}>{tc('pos_app.so_cost_each')}: <strong>{fmt(currencySymbol, item.cost_price || 0)}</strong> · {tc('pos_app.stock_value')}: <strong>{fmt(currencySymbol, stockValue)}</strong></div>}
+                      </div>
+                    </div>
+                  ) : (<>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
                     <div style={cardStyle}><div style={{ fontSize: 12, color: 'var(--tx3)' }}>{tc('pos_app.card_sale_price')}</div><div style={{ fontSize: 18, fontWeight: 800, color: 'var(--tx)' }}>{fmt(currencySymbol, item.sale_price)}</div></div>
                     <div style={cardStyle}><div style={{ fontSize: 12, color: 'var(--tx3)' }}>{tc('pos_app.card_cost_price')}</div><div style={{ fontSize: 18, fontWeight: 800, color: 'var(--tx3)' }}>{fmt(currencySymbol, item.cost_price || 0)}</div></div>
@@ -4671,6 +4701,7 @@ export default function POSPage() {
                     <div style={cardStyle}><div style={{ fontSize: 12, color: 'var(--tx3)' }}>{tc('pos_app.stock_value')}</div><div style={{ fontSize: 16, fontWeight: 700, color: 'var(--tx)' }}>{fmt(currencySymbol, stockValue)}</div></div>
                     <div style={cardStyle}><div style={{ fontSize: 12, color: 'var(--tx3)' }}>{tc('pos_app.retail_value_label')}</div><div style={{ fontSize: 16, fontWeight: 700, color: 'var(--tx)' }}>{fmt(currencySymbol, retailValue)}</div></div>
                   </div>
+                  </>)}
                   {/* Sales activity this period */}
                   {totalQtySold > 0 && (
                     <div style={{ padding: '10px 14px', borderRadius: 10, background: 'var(--ev)', marginBottom: 14 }}>
@@ -4700,7 +4731,8 @@ export default function POSPage() {
                   <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 10, background: `${statusColor}06`, border: `1px dashed ${statusColor}30` }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: statusColor, marginBottom: 4 }}>{tc('pos_app.recommended_action')}</div>
                     <div style={{ fontSize: 14, color: 'var(--tx2)', lineHeight: 1.5 }}>
-                      {isOut ? (totalQtySold > 0 ? tc('pos_app.action_out_sold', { n: totalQtySold }) : tc('pos_app.action_out_nodemand')) :
+                      {isInternal ? (isOut ? tc('pos_app.so_action_material_out', { name: item.name }) : tc('pos_app.so_action_material_low', { name: item.name, n: item.stock_qty, unit: item.unit || '' })) :
+                       isOut ? (totalQtySold > 0 ? tc('pos_app.action_out_sold', { n: totalQtySold }) : tc('pos_app.action_out_nodemand')) :
                        (totalQtySold > 0 ? tc('pos_app.action_low_sold', { n: item.stock_qty, threshold: item.low_stock_threshold }) : tc('pos_app.action_low_monitor', { n: item.stock_qty, threshold: item.low_stock_threshold }))}
                     </div>
                   </div>
