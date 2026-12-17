@@ -226,6 +226,22 @@ export async function GET(req: NextRequest) {
     .sort((a, b) => b.value - a.value)
     .slice(0, 20)
 
+  // Stock lost to counting differences (last 90 days), from general stock counts. Factory counts are
+  // excluded on purpose: they re-anchor a derived balance and are not shrinkage.
+  let shrinkage90 = 0, shrinkageItems = 0, lastCountAt: string | null = null
+  try {
+    const since = new Date(Date.now() - 90 * 86400000).toISOString()
+    const { data: adj } = await supabase.from('pos_stock_adjustments')
+      .select('variance_value, created_at')
+      .eq('owner_id', ownerId).eq('reason', 'stock_count').gte('created_at', since)
+      .order('created_at', { ascending: false }).limit(5000)
+    for (const a of (adj || []) as any[]) {
+      const v = Number(a.variance_value) || 0
+      if (!lastCountAt) lastCountAt = a.created_at
+      if (v < 0) { shrinkage90 += -v; shrinkageItems++ }
+    }
+  } catch { /* shrinkage is optional; never block the inventory view */ }
+
   return NextResponse.json({
     products: products.sort((a, b) => b.value_at_cost - a.value_at_cost),
     summary: {
@@ -236,6 +252,9 @@ export async function GET(req: NextRequest) {
       out_of_stock: outOfStock,
       low_stock: lowStock,
       healthy_stock: products.length - outOfStock - lowStock,
+      shrinkage_90d: Math.round(shrinkage90),
+      shrinkage_items_90d: shrinkageItems,
+      last_count_at: lastCountAt,
       stockout_rate: products.length > 0 ? Math.round(((outOfStock + lowStock) / products.length) * 100) : 0,
     },
     by_source: bySource,

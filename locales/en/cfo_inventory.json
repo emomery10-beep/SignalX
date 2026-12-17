@@ -60,5 +60,7 @@
   "sku_label": "SKU: {sku}",
   "risk_message": "⚠ Only {n} days of stock remaining — reorder now",
   "slow_message": "⚠ {n} day DIO — consider discounting or bundling to move stock",
-  "no_match": "No products match your filters"
+  "no_match": "No products match your filters",
+  "shrinkage_line": "Stock missing at the last counts (90 days): {amt} across {n} items",
+  "shrinkage_none": "No stock went missing at your last counts (90 days)."
 }

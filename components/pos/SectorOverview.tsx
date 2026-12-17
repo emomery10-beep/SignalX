@@ -85,6 +85,23 @@ export default function SectorOverview(p: Props) {
   const [jobs, setJobs] = useState<any[] | null>(null)
   const [parcels, setParcels] = useState<any[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
+  // Days since the last general stock count (null = never counted, undefined = not loaded yet)
+  const [lastCountDays, setLastCountDays] = useState<number | null | undefined>(undefined)
+  const countsApply = p.sector === 'retail' || p.sector === 'restaurant' || p.sector === 'salon'
+  useEffect(() => {
+    if (!countsApply) return
+    let cancelled = false
+    const q = p.selectedLocation !== 'all' ? `?location_id=${encodeURIComponent(p.selectedLocation)}` : ''
+    fetch('/api/pos/stock-count' + q)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (cancelled || !d) return
+        const first = d.sessions && d.sessions[0]
+        setLastCountDays(first ? Math.floor((Date.now() - new Date(first.at).getTime()) / 86400000) : null)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [countsApply, p.selectedLocation])
 
   useEffect(() => {
     if (p.sector !== 'repair' && p.sector !== 'logistics') return
@@ -151,6 +168,9 @@ export default function SectorOverview(p: Props) {
         tiles.push({ label: sc('t_avg_sale'), value: fmt(avg) })
         tiles.push({ label: sc('t_restock'), value: String(lowItems.length), sub: lowItems.length ? sc('sub_restock_some') : sc('sub_restock_none'), tone: lowItems.length ? 'bad' : 'good', onClick: () => p.onGoTab('inventory') })
         stockAttention(lowItems)
+        if (countsApply && lastCountDays !== undefined && p.inventory.length > 0 && (lastCountDays === null || lastCountDays >= 30)) {
+          attention.push({ key: 'count-due', text: lastCountDays === null ? sc('att_count_never') : sc('att_count_old', { d: lastCountDays }), tone: 'warn', actionLabel: sc('act_count'), onClick: () => p.onGoTab('inventory') })
+        }
         p.inventory.filter(i => i.expiry_date && new Date(i.expiry_date).getTime() < now + 30 * DAY && i.stock_qty > 0).slice(0, 3).forEach(i => attention.push({
           key: 'exp-' + i.id, text: sc('att_expiring', { name: i.name, date: new Date(i.expiry_date).toLocaleDateString() }), tone: 'warn', actionLabel: sc('act_view'), onClick: () => p.onOpenItem(i.id, i.name),
         }))
@@ -275,7 +295,7 @@ export default function SectorOverview(p: Props) {
     }
     return { tiles, attention, bars, chartTitle, chartUnit, loading }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.sector, p.completedTx, p.inventory, p.factoryDispatches, p.pendingApprovals, p.refundedCount, jobs, parcels, loadFailed, p.rangeStart, p.rangeEnd, p.currencySymbol, tc])
+  }, [p.sector, p.completedTx, p.inventory, p.factoryDispatches, p.pendingApprovals, p.refundedCount, jobs, parcels, loadFailed, lastCountDays, countsApply, p.rangeStart, p.rangeEnd, p.currencySymbol, tc])
 
   const card: React.CSSProperties = { background: 'var(--sf)', border: '1px solid var(--b)', borderRadius: 12, padding: '14px 16px' }
   const barText = (b: Bar) => b.label + ': ' + (view.chartUnit === 'money' ? fmt(b.value) : String(b.value))

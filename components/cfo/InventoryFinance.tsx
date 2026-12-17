@@ -27,6 +27,9 @@ interface Summary {
   low_stock: number
   healthy_stock: number
   stockout_rate: number
+  shrinkage_90d?: number
+  shrinkage_items_90d?: number
+  last_count_at?: string | null
 }
 
 interface SourceBreakdown {
@@ -208,6 +211,15 @@ export default function InventoryFinance({ onAsk }: Props) {
           <MetricCell label={tc('cfo_inventory.metric_potential_profit')} value={fmt(summary.potential_profit, sym)} color="#22C55E" />
           <MetricCell label={tc('cfo_inventory.metric_stockout_rate')} value={`${summary.stockout_rate}%`} color={summary.stockout_rate > 50 ? '#EF4444' : summary.stockout_rate > 30 ? '#F59E0B' : '#22C55E'} />
         </div>
+
+        {/* Counting differences: only when a stock count has been done */}
+        {summary.last_count_at && (
+          <div style={{ padding: '10px 18px', borderBottom: '1px solid var(--b)', fontSize: 13, color: 'var(--tx2)' }}>
+            {(summary.shrinkage_90d || 0) > 0
+              ? tc('cfo_inventory.shrinkage_line', { amt: fmt(summary.shrinkage_90d || 0, sym), n: summary.shrinkage_items_90d || 0 })
+              : tc('cfo_inventory.shrinkage_none')}
+          </div>
+        )}
 
         {/* Stock health bar */}
         <div style={{ padding: '12px 18px', borderBottom: '1px solid var(--b)' }}>

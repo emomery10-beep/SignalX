@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import ServiceJobsTab from '@/components/pos/ServiceJobsTab'
 import { itemRoleOf, isMaterialRole, ITEM_ROLES, type ItemRole } from '@/lib/inventory-role'
+import StockCountPanel from '@/components/pos/StockCountPanel'
 import SectorOverview, { OVERVIEW_SECTORS, type OverviewSector } from '@/components/pos/SectorOverview'
 import PurchaseOrdersTab from '@/components/pos/PurchaseOrdersTab'
 import AuditTab from '@/components/pos/AuditTab'
@@ -388,6 +389,7 @@ export default function POSPage() {
   const [invSector, setInvSector] = useState('all')
   const [invStockFilter, setInvStockFilter] = useState<'all' | 'low' | 'out' | 'expiring' | 'materials' | 'raw' | 'finished' | 'byproduct'>('all')
   const [bulkTagging, setBulkTagging] = useState(false)
+  const [showStockCount, setShowStockCount] = useState(false)
   const [editingProduct, setEditingProduct] = useState<InventoryItem | null>(null)
   const [editProduct, setEditProduct] = useState({ name: '', sale_price: '', cost_price: '', stock_qty: '', low_stock_threshold: '', category: '', sector: '', expiry_date: '', batch_number: '', supplier: '', brand: '', unit: 'pcs', item_role: '' })
   const [editingProductSubmitting, setEditingProductSubmitting] = useState(false)
@@ -2439,8 +2441,20 @@ export default function POSPage() {
                 )}
                 <button onClick={() => setShowBulkImport(true)} style={{ ...btnSecondary, fontSize: 14 }}>{tc('pos_app.csv_import')}</button>
                 <button onClick={() => setShowAddProduct(true)} style={{ ...btnSecondary, fontSize: 14 }}>{tc('pos_app.manual_add')}</button>
+                <button onClick={() => setShowStockCount(true)} style={{ ...btnSecondary, fontSize: 14, minHeight: 44 }}>{tc('pos_app.sc_open_btn')}</button>
               </div>
             </div>
+
+            {showStockCount && (
+              <StockCountPanel
+                items={sectorFilteredInventory.filter(i => (i as any).source_type !== 'factory_dispatch')}
+                currencySymbol={currencySymbol}
+                accent={ACC}
+                selectedLocation={selectedLocation}
+                onClose={() => setShowStockCount(false)}
+                onApplied={(counted) => setInventory(prev => prev.map(i => counted[i.id] !== undefined ? { ...i, stock_qty: counted[i.id] } : i))}
+              />
+            )}
 
             {/* Search, category & sector filter */}
             <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>

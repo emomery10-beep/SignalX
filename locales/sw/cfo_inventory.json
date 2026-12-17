@@ -60,5 +60,7 @@
   "sku_label": "SKU: {sku}",
   "risk_message": "⚠ Siku {n} tu za hisa zimesalia — agiza upya sasa",
   "slow_message": "⚠ DIO ya siku {n} — fikiria kupunguza bei au kuunganisha ili kusogeza hisa",
-  "no_match": "Hakuna bidhaa zinazolingana na vichujio vyako"
+  "no_match": "Hakuna bidhaa zinazolingana na vichujio vyako",
+  "shrinkage_line": "Stoo iliyopotea kwenye hesabu za karibuni (siku 90): {amt} kwa bidhaa {n}",
+  "shrinkage_none": "Hakuna stoo iliyopotea kwenye hesabu zako za karibuni (siku 90)."
 }
