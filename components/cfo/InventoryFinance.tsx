@@ -27,6 +27,8 @@ interface Summary {
   low_stock: number
   healthy_stock: number
   stockout_rate: number
+  by_type?: { bucket: string; items: number; value_cost: number; unpriced: number }[]
+  unpriced_pos?: number
   shrinkage_90d?: number
   shrinkage_items_90d?: number
   last_count_at?: string | null
@@ -211,6 +213,20 @@ export default function InventoryFinance({ onAsk }: Props) {
           <MetricCell label={tc('cfo_inventory.metric_potential_profit')} value={fmt(summary.potential_profit, sym)} color="#22C55E" />
           <MetricCell label={tc('cfo_inventory.metric_stockout_rate')} value={`${summary.stockout_rate}%`} color={summary.stockout_rate > 50 ? '#EF4444' : summary.stockout_rate > 30 ? '#F59E0B' : '#22C55E'} />
         </div>
+
+        {/* Stock value by item type: only when items are tagged (otherwise it would be one row) */}
+        {(summary.by_type || []).some(r => r.bucket !== 'untagged') && (
+          <div style={{ padding: '12px 18px', borderBottom: '1px solid var(--b)' }}>
+            <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--tx3)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>{tc('cfo_inventory.by_type_title')}</div>
+            {(summary.by_type || []).map(r => (
+              <div key={r.bucket} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, padding: '3px 0', color: 'var(--tx)' }}>
+                <span>{r.bucket === 'untagged' ? tc('cfo_inventory.by_type_untagged') : tc('cfo_inventory.by_type_' + r.bucket)}</span>
+                <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{fmt(r.value_cost, sym)}</span>
+              </div>
+            ))}
+            {(summary.unpriced_pos || 0) > 0 && <div style={{ fontSize: 12, color: 'var(--tx2)', marginTop: 4 }}>{tc('cfo_inventory.by_type_unpriced', { n: summary.unpriced_pos || 0 })}</div>}
+          </div>
+        )}
 
         {/* Counting differences: only when a stock count has been done */}
         {summary.last_count_at && (

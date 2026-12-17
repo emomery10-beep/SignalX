@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { resolveCfoReader } from '@/lib/cfo-auth'
 import { createClient } from '@/lib/supabase/server'
 import { getUserLocale } from '@/lib/get-currency'
+import { valueInventory } from '@/lib/inventory-valuation'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
     // POS inventory (the actual table is called 'inventory', not 'pos_products')
     supabase
       .from('inventory')
-      .select('id, name, category, sale_price, cost_price, stock_qty, low_stock_threshold, sku, supplier, active')
+      .select('id, name, category, sale_price, cost_price, stock_qty, low_stock_threshold, sku, supplier, active, sector, location_id, item_role, unit')
       .eq('owner_id', ownerId)
       .eq('active', true)
       .limit(500),
@@ -226,6 +227,18 @@ export async function GET(req: NextRequest) {
     .sort((a, b) => b.value - a.value)
     .slice(0, 20)
 
+  // POS stock value split by item type (same function as the POS Inventory card). Optional: a failure
+  // here must never block the inventory view.
+  let byType: { bucket: string; items: number; value_cost: number; unpriced: number }[] = []
+  let unpricedPos = 0
+  try {
+    const { data: locs } = await supabase.from('pos_locations').select('id, kind, factory_type').eq('owner_id', ownerId)
+    const ftype = (lid?: string | null) => (locs || []).find((l: any) => l.id === lid)?.factory_type ?? (locs || []).find((l: any) => l.kind === 'factory')?.factory_type
+    const v = valueInventory((posProducts || []) as any[], ftype)
+    byType = v.rows.map(r => ({ bucket: r.bucket, items: r.items, value_cost: Math.round(r.value_cost), unpriced: r.unpriced }))
+    unpricedPos = v.unpriced
+  } catch { /* optional */ }
+
   // Stock lost to counting differences (last 90 days), from general stock counts. Factory counts are
   // excluded on purpose: they re-anchor a derived balance and are not shrinkage.
   let shrinkage90 = 0, shrinkageItems = 0, lastCountAt: string | null = null
@@ -252,6 +265,8 @@ export async function GET(req: NextRequest) {
       out_of_stock: outOfStock,
       low_stock: lowStock,
       healthy_stock: products.length - outOfStock - lowStock,
+      by_type: byType,
+      unpriced_pos: unpricedPos,
       shrinkage_90d: Math.round(shrinkage90),
       shrinkage_items_90d: shrinkageItems,
       last_count_at: lastCountAt,

@@ -62,5 +62,13 @@
   "slow_message": "⚠ {n} day DIO — consider discounting or bundling to move stock",
   "no_match": "No products match your filters",
   "shrinkage_line": "Stock missing at the last counts (90 days): {amt} across {n} items",
-  "shrinkage_none": "No stock went missing at your last counts (90 days)."
+  "shrinkage_none": "No stock went missing at your last counts (90 days).",
+  "by_type_title": "POS stock value by type (at cost)",
+  "by_type_untagged": "Not tagged",
+  "by_type_unpriced": "{n} items have no cost price and are left out of these values.",
+  "by_type_raw": "Raw material",
+  "by_type_bulk": "In production",
+  "by_type_finished": "Finished product",
+  "by_type_byproduct": "By-product",
+  "by_type_other": "Other"
 }

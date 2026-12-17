@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import ServiceJobsTab from '@/components/pos/ServiceJobsTab'
 import { itemRoleOf, isMaterialRole, ITEM_ROLES, type ItemRole } from '@/lib/inventory-role'
 import StockCountPanel from '@/components/pos/StockCountPanel'
+import StockValueCard from '@/components/pos/StockValueCard'
 import SectorOverview, { OVERVIEW_SECTORS, type OverviewSector } from '@/components/pos/SectorOverview'
 import FactoryBreakdown, { type BreakdownView } from '@/components/pos/FactoryBreakdown'
 import PurchaseOrdersTab from '@/components/pos/PurchaseOrdersTab'
@@ -2446,6 +2447,8 @@ export default function POSPage() {
                 <button onClick={() => setShowStockCount(true)} style={{ ...btnSecondary, fontSize: 14, minHeight: 44 }}>{tc('pos_app.sc_open_btn')}</button>
               </div>
             </div>
+
+            <StockValueCard items={sectorFilteredInventory as any[]} currencySymbol={currencySymbol} accent={ACC} factoryTypeFor={factoryTypeFor} maybeTruncated={inventory.length >= 200} />
 
             {showStockCount && (
               <StockCountPanel

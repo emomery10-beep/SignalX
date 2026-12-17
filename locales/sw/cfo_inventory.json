@@ -62,5 +62,13 @@
   "slow_message": "⚠ DIO ya siku {n} — fikiria kupunguza bei au kuunganisha ili kusogeza hisa",
   "no_match": "Hakuna bidhaa zinazolingana na vichujio vyako",
   "shrinkage_line": "Stoo iliyopotea kwenye hesabu za karibuni (siku 90): {amt} kwa bidhaa {n}",
-  "shrinkage_none": "Hakuna stoo iliyopotea kwenye hesabu zako za karibuni (siku 90)."
+  "shrinkage_none": "Hakuna stoo iliyopotea kwenye hesabu zako za karibuni (siku 90).",
+  "by_type_title": "Thamani ya stoo ya POS kwa aina (kwa gharama)",
+  "by_type_untagged": "Hazina aina",
+  "by_type_unpriced": "Bidhaa {n} hazina bei ya gharama na zimeachwa kwenye thamani hizi.",
+  "by_type_raw": "Malighafi",
+  "by_type_bulk": "Inaendelea kutengenezwa",
+  "by_type_finished": "Bidhaa iliyokamilika",
+  "by_type_byproduct": "Bidhaa ya ziada",
+  "by_type_other": "Nyingine"
 }
