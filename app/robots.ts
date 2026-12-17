@@ -57,11 +57,21 @@ const PRIVATE_PATHS = ['/chat', '/files', '/expansion', '/alerts', '/forecasts',
 
 // Named AI-crawler entries so discovery audits and the crawlers themselves see
 // explicit allow/disallow rules here, not just in the informal llms.txt file.
-const AI_BOTS = ['GPTBot', 'ClaudeBot', 'anthropic-ai', 'PerplexityBot', 'Google-Extended', 'Meta-ExternalAgent', 'CCBot', 'Bytespider']
+const AI_BOTS = ['GPTBot', 'ClaudeBot', 'anthropic-ai', 'PerplexityBot', 'Google-Extended', 'Meta-ExternalAgent', 'CCBot']
+
+// Crawlers that add no value for an East-Africa audience but account for tens of
+// thousands of billed function + middleware invocations a month (30d to 2026-12-17:
+// ShapBot ~41k, Bytespider ~20k). robots.txt is advisory — pair with a Vercel
+// Firewall UA rule if they keep coming.
+const BLOCKED_BOTS = ['ShapBot', 'Bytespider']
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
+      {
+        userAgent: BLOCKED_BOTS,
+        disallow: '/',
+      },
       {
         userAgent: AI_BOTS,
         allow: PUBLIC_PATHS,
