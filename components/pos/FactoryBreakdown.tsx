@@ -196,10 +196,10 @@ export default function FactoryBreakdown(p: Props) {
           row(x.c.id, <>{day(x.c.approved_at || x.c.created_at)} · {who(x.c) || fb('unknown_supplier')}</>, <>{num(Number(x.c.quantity) || 0)} kg{x.ppk > 0 && <span style={{ fontWeight: 500, color: 'var(--tx3)' }}> × {fmt(x.ppk)}</span>}</>))}
         <div style={label}>{fb('used_label')}</div>
         {mat.used.length === 0 ? empty(fb('none_in_period')) : mat.used.slice().sort((a, b) => +new Date(b.approved_at || b.created_at) - +new Date(a.approved_at || a.created_at)).map(c =>
-          row(c.id, <>{day(c.approved_at || c.created_at)}{c.run_ref ? ` · ${c.run_ref}` : ''}</>, `${num(Number(c.quantity) || 0)} kg`))}
+          row(c.id, <>{day(c.approved_at || c.created_at)}{c.run_ref ? ' · ' + c.run_ref : ''}</>, num(Number(c.quantity) || 0) + ' kg'))}
         {mat.waste.length > 0 && <>
           <div style={label}>{fb('wasted_label')}</div>
-          {mat.waste.map(c => row(c.id, <>{day(c.approved_at || c.created_at)}{c.notes ? ` · ${c.notes}` : ''}</>, `${num(Number(c.quantity) || 0)} kg`))}
+          {mat.waste.map(c => row(c.id, <>{day(c.approved_at || c.created_at)}{c.notes ? ' · ' + c.notes : ''}</>, num(Number(c.quantity) || 0) + ' kg'))}
         </>}
       </>)
   }
