@@ -22,7 +22,7 @@ interface Props {
   // Pre-localized by the server (app/academy/[article]/page.tsx) via
   // getLocalizedArticle, one per article.relatedSlugs entry — this component
   // stays a plain renderer and never dynamic-imports locale content itself.
-  relatedArticles?: AcademyArticle[];
+  relatedArticles?: Pick<AcademyArticle, 'slug' | 'title' | 'difficulty' | 'readTime'>[];
   // Map of English slugs to locale-specific slugs for building related article links
   relatedSlugMap?: Record<string, string>;
 }

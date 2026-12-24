@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { getAllPosts } from '@/lib/blog-content'
 import { useLang } from '@/components/LanguageProvider'
 import { localePath, toLocale } from '@/lib/i18n-locale'
-import { slugifyCluster, formatClusterName } from '@/lib/blog-taxonomy'
+import { slugifyCluster, formatClusterName, getClusterCounts } from '@/lib/blog-taxonomy'
 import BlogSidebar from './BlogSidebar'
 
 function getContentType(title: string, pillar: string): string {
@@ -222,6 +222,7 @@ function BlogContent() {
   }, [])
 
   const posts = useMemo(() => [...agentPosts, ...staticPosts], [agentPosts, staticPosts])
+  const clusterCounts = useMemo(() => getClusterCounts(posts), [posts])
 
   const [active,           setActive]           = useState<string | null>(initCluster)
   const [activePillar,     setActivePillar]     = useState<string | null>(initPillar)
@@ -422,7 +423,7 @@ function BlogContent() {
 
         {/* ── Sidebar ── */}
         <div className={`blog-sidebar-wrap${sidebarOpen ? ' open' : ''}`}>
-          <BlogSidebar posts={posts} totalCount={posts.length} activeSlug={initCluster ? slugifyCluster(initCluster) : undefined} />
+          <BlogSidebar clusterCounts={clusterCounts} totalCount={posts.length} activeSlug={initCluster ? slugifyCluster(initCluster) : undefined} />
         </div>
 
         {/* ── Main ── */}

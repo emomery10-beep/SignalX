@@ -5,6 +5,9 @@ import type { Lang, TranslationKey } from '@/lib/i18n'
 import { TRANSLATIONS, LANG_NAMES, LANG_FLAGS, RTL_LANGS, t as tFn } from '@/lib/i18n'
 import { tFrom, type LocaleDict } from '@/lib/i18n-catalog-core'
 import { primeLocale, getCachedLocale, loadLocale } from '@/lib/catalog-client'
+// Imported (cacheable JS), not passed as a prop: as a prop the whole ~550 KB
+// catalogue was serialised into the HTML of every page.
+import EN_CATALOG from '@/lib/catalog/en'
 import { formatCurrency, formatNumber, formatDate, formatDateTime, formatPercent } from '@/lib/i18n-format'
 import { PREFIXED_LOCALES } from '@/lib/i18n-locale'
 
@@ -64,7 +67,7 @@ export function LanguageProvider({
   // server render and client hydration with identical data, so tc() produces
   // identical output on both sides (no hydration mismatch). Idempotent.
   primeLocale((initialLang as string) || 'en', initialCatalog)
-  primeLocale('en', enCatalog ?? ((initialLang as string) === 'en' ? initialCatalog : undefined))
+  primeLocale('en', enCatalog ?? EN_CATALOG)
 
   // Sync lang from URL prefix on every client-side navigation.
   // Without this, soft-navigating from /glossary (en) to /ar/glossary keeps lang='en'

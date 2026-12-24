@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useLang } from '@/components/LanguageProvider'
 import { localePath, toLocale } from '@/lib/i18n-locale'
 import {
-  buildSidebarTree, getClusterCounts,
+  buildSidebarTree,
   type SidebarNode, type SidebarLeaf, type SidebarSubGroup,
 } from '@/lib/blog-taxonomy'
 
@@ -30,18 +30,19 @@ function isGroup(n: SidebarNode): n is Extract<SidebarNode, { type: 'group' }> {
 }
 
 interface BlogSidebarProps {
-  /** Every post currently known to the page embedding this sidebar. */
-  posts: { cluster: string }[]
+  /** Article count per cluster. Never pass posts here: props of a client
+   *  component are serialised into the page. */
+  clusterCounts: Record<string, number>
   totalCount: number
   /** Slug of the cluster/group the current page represents, for highlighting. */
   activeSlug?: string
 }
 
-export default function BlogSidebar({ posts, totalCount, activeSlug }: BlogSidebarProps) {
+export default function BlogSidebar({ clusterCounts, totalCount, activeSlug }: BlogSidebarProps) {
   const { lang, tc, isRTL } = useLang()
   const [search, setSearch] = useState('')
 
-  const tree = useMemo(() => buildSidebarTree(getClusterCounts(posts)), [posts])
+  const tree = useMemo(() => buildSidebarTree(clusterCounts), [clusterCounts])
 
   const initialOpen = useMemo(() => {
     const open = new Set<string>()

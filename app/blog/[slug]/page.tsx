@@ -4,61 +4,48 @@ import { getPost, getAllPosts, type BlogPost } from '@/lib/blog-content'
 import { academyArticles } from '@/lib/academy-content'
 import { createClient } from '@supabase/supabase-js'
 import { TRADE_NEWS_REDIRECTS } from '@/lib/trade-news-redirects'
-import BlogPostView from './BlogPostView'
+import BlogPostView, { type PostLink } from './BlogPostView'
 
 export const dynamicParams = true
-// ISR (`revalidate`) does not work here: with generateStaticParams() forced
-// empty below (~3,000+ posts would OOM the build otherwise), every request is
-// an on-demand static *generation*, not a cache hit — and Next 14.2's on-demand
-// generation path throws "changed from static to dynamic at runtime, reason:
-// headers" for this route even though nothing here calls headers()/cookies()
-// directly (reproduced locally: identical code succeeds when the same slug is
-// pre-rendered via generateStaticParams, and fails only via the on-demand path
-// — root cause not yet isolated, tracked as a follow-up). force-dynamic avoids
-// the crash; it does forgo the caching win this route was the main target for.
-export const dynamic = 'force-dynamic'
+// ISR: rendered on first visit, then cached for a day. (This used to throw "static
+// to dynamic, reason: headers" because app/not-found.tsx read headers().)
+export const revalidate = 86400
 
 async function getPostWithFallback(slug: string): Promise<BlogPost | null> {
   const staticPost = getPost(slug)
   if (staticPost) return staticPost
 
-  try {
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    )
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  )
+  const publishedBlogs = () => supabase
+    .from('agent_content')
+    .select('content, created_at')
+    .eq('type', 'blog')
+    .eq('status', 'published')
 
-    // Use JSONB containment operator (@>) — more reliable than content->>slug text filter
-    const { data, error } = await supabase
-      .from('agent_content')
-      .select('content, created_at')
-      .eq('type', 'blog')
-      .eq('status', 'published')
-      .contains('content', { slug })
-      .maybeSingle()
+  // JSONB containment first; fall back to a slug text match.
+  let { data, error } = await publishedBlogs()
+    .contains('content', { slug })
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error || !data) {
+    ({ data, error } = await publishedBlogs()
+      .eq('content->>slug', slug)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle())
+  }
+  // Throw rather than return null: null becomes a 404, and ISR would cache that
+  // 404 for a day after a momentary database error. A thrown error isn't cached.
+  if (error) throw new Error(`Blog lookup failed for "${slug}": ${error.message}`)
+  if (!data) return null
 
-    if (error || !data) {
-      // Fallback: filter by slug cast — avoids fetching all 500+ posts
-      const { data: row } = await supabase
-        .from('agent_content')
-        .select('content, created_at')
-        .eq('type', 'blog')
-        .eq('status', 'published')
-        .eq('content->>slug', slug)
-        .maybeSingle()
-      if (!row) return null
-      return {
-        ...row.content,
-        publishDate: row.content.publishDate || row.created_at?.slice(0, 10),
-      }
-    }
-
-    return {
-      ...data.content,
-      publishDate: data.content.publishDate || data.created_at?.slice(0, 10),
-    }
-  } catch {
-    return null
+  return {
+    ...data.content,
+    publishDate: data.content.publishDate || data.created_at?.slice(0, 10),
   }
 }
 
@@ -180,6 +167,8 @@ export async function generateMetadata(
   }
 }
 
+const toLink = (p: BlogPost): PostLink => ({ slug: p.slug, title: p.title, cluster: p.cluster, readTime: p.readTime })
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 export default async function BlogPostPage({ params }: { params: { slug: string } }) {
   const post = await getPostWithFallback(params.slug)
@@ -247,11 +236,11 @@ export default async function BlogPostPage({ params }: { params: { slug: string 
   return (
     <BlogPostView
       post={post}
-      prevPost={prevPost}
-      nextPost={nextPost}
-      relatedPosts={relatedPosts}
-      contextualLinks={contextualLinks}
-      academyCrossLinks={academyCrossLinks}
+      prevPost={prevPost && toLink(prevPost)}
+      nextPost={nextPost && toLink(nextPost)}
+      relatedPosts={relatedPosts.flatMap(p => (p ? [toLink(p)] : []))}
+      contextualLinks={contextualLinks.map(toLink)}
+      academyCrossLinks={academyCrossLinks.map(a => ({ slug: a.slug, title: a.title, category: a.category, difficulty: a.difficulty, readTime: a.readTime }))}
       tocItems={tocItems}
       displayPublishDate={displayPublishDate.toISOString()}
       lastUpdated={lastUpdated.toISOString()}

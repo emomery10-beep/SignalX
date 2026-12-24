@@ -15,6 +15,14 @@ import { STATIC_LOCALE_SEO_SLUGS } from '@/lib/seo-i18n-slugs'
 // the static [locale]/[seoSlug] segment directly.
 const STATIC_LOCALE_SEO_PATHS = new Set(STATIC_LOCALE_SEO_SLUGS.map(s => `/${s}`))
 
+// Academy articles are cached per locale at app/[locale]/academy/[article], so they
+// skip the rewrite too. Keep this list in step with the folders in app/academy.
+const ACADEMY_SECTIONS = new Set(['category', 'checklists', 'learning-askbiz', 'learning-paths', 'videos'])
+function isAcademyArticlePath(path: string): boolean {
+  const [, root, slug, ...rest] = path.split('/')
+  return root === 'academy' && !!slug && rest.length === 0 && !ACADEMY_SECTIONS.has(slug)
+}
+
 // Inactive locale codes that once had URL prefixes — redirect to strip them.
 // Prevents 404s for users with /sw/..., /pt/..., etc. in their browser history.
 const INACTIVE_LOCALE_PREFIXES = ['pt', 'it', 'pl']
@@ -214,7 +222,11 @@ export async function middleware(request: NextRequest) {
     !existingLang &&
     locale !== DEFAULT_LOCALE &&
     LOCALE_REDIRECT_PREFIXES.some(p => logicalPath === p || logicalPath.startsWith(p + '/'))
-  if (needsLocaleRedirect) {
+  // Cached English articles can't read the saved-language cookie, so send
+  // returning non-English readers to their language's URL.
+  const needsSavedLocaleRedirect =
+    !hasLocalePrefix && !!existingLang && locale !== DEFAULT_LOCALE && isAcademyArticlePath(logicalPath)
+  if (needsLocaleRedirect || needsSavedLocaleRedirect) {
     const target = new URL(`/${locale}${logicalPath === '/' ? '' : logicalPath}`, request.url)
     target.search = request.nextUrl.search
     return applySecurityHeaders(NextResponse.redirect(target, 307))
@@ -256,7 +268,7 @@ export async function middleware(request: NextRequest) {
   // keeps that render static and CDN-cacheable — rewriting it to a header-driven
   // route would force it back into dynamic rendering for every visitor. The 13
   // Kenya/Africa SEO pages get the same treatment via app/[locale]/[seoSlug].
-  if (hasLocalePrefix && logicalPath !== '/' && !STATIC_LOCALE_SEO_PATHS.has(logicalPath)) {
+  if (hasLocalePrefix && logicalPath !== '/' && !STATIC_LOCALE_SEO_PATHS.has(logicalPath) && !isAcademyArticlePath(logicalPath)) {
     const rewriteUrl = request.nextUrl.clone()
     rewriteUrl.pathname = logicalPath
     const rewritten = NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } })

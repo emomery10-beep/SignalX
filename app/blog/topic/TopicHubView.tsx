@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import BlogSidebar from '../BlogSidebar'
 import type { BlogPost } from '@/lib/blog-content'
+import { getClusterCounts } from '@/lib/blog-taxonomy'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared render for every topic/group hub page — the spoke-linking pillar
@@ -75,7 +76,7 @@ export default function TopicHubView({
 
       <div className="hub-layout">
         <div className="hub-sidebar-col">
-          <BlogSidebar posts={allPostsForSidebar} totalCount={allPostsForSidebar.length} activeSlug={activeSlug} />
+          <BlogSidebar clusterCounts={getClusterCounts(allPostsForSidebar)} totalCount={allPostsForSidebar.length} activeSlug={activeSlug} />
         </div>
 
         <div style={{ padding: '48px 20px 80px', maxWidth: 860 }}>

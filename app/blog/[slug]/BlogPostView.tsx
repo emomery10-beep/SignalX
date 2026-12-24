@@ -140,16 +140,20 @@ function extractStats(sections: { body?: string; content?: string }[]): string[]
 
 const BASE = 'https://askbiz.co'
 
+// Only what the link cards render — full articles here bloat every page.
+export type PostLink = Pick<BlogPost, 'slug' | 'title' | 'cluster' | 'readTime'>
+export type AcademyLink = Pick<AcademyArticle, 'slug' | 'title' | 'category' | 'difficulty' | 'readTime'>
+
 export default function BlogPostView({
   post, prevPost, nextPost, relatedPosts, contextualLinks, academyCrossLinks,
   tocItems, displayPublishDate, lastUpdated, postUrl,
 }: {
   post: BlogPost
-  prevPost: BlogPost | null
-  nextPost: BlogPost | null
-  relatedPosts: (BlogPost | null | undefined)[]
-  contextualLinks: BlogPost[]
-  academyCrossLinks: AcademyArticle[]
+  prevPost: PostLink | null
+  nextPost: PostLink | null
+  relatedPosts: PostLink[]
+  contextualLinks: PostLink[]
+  academyCrossLinks: AcademyLink[]
   tocItems: { heading: string; id: string }[]
   displayPublishDate: string
   lastUpdated: string
