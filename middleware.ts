@@ -19,6 +19,10 @@ const STATIC_LOCALE_SEO_PATHS = new Set(STATIC_LOCALE_SEO_SLUGS.map(s => `/${s}`
 // Prevents 404s for users with /sw/..., /pt/..., etc. in their browser history.
 const INACTIVE_LOCALE_PREFIXES = ['pt', 'it', 'pl']
 
+const CDN_CACHE_HEADER = 'Vercel-CDN-Cache-Control'
+// 1h fresh, then serve stale for a day while one request refreshes in the background.
+const CDN_CACHE_VALUE = 'public, s-maxage=3600, stale-while-revalidate=86400'
+
 export async function middleware(request: NextRequest) {
   // ── Locale prefix → content locale (URL is the source of truth) ─────────────
   // /es/blog/x is rewritten to /blog/x internally with x-locale=es injected, so
@@ -60,6 +64,22 @@ export async function middleware(request: NextRequest) {
         cookie: request.cookies.get('askbiz_lang')?.value,
         country: request.headers.get('x-vercel-ip-country'),
       })
+
+  // ── CDN-cacheable article pages ─────────────────────────────────────────────
+  // /academy/[article], /blog/[slug] and /blog/topic/[cluster] render per request
+  // (they read x-locale, and blog/[slug] is force-dynamic), so every crawler hit
+  // ran a function. Their output depends only on the URL (+ the locale this
+  // middleware injects), so anonymous GET/HEAD responses can sit in Vercel's CDN.
+  // Vercel-CDN-Cache-Control is read by the CDN only (browsers still revalidate)
+  // and Next does not overwrite it the way it does Cache-Control on dynamic pages.
+  // Correctness conditions, enforced below: (1) no Set-Cookie on the response,
+  // (2) an unprefixed URL is only cacheable when its locale is the default, and
+  // (3) a prefixed URL gets a locale marker in the rewrite target so en/es/fr
+  // copies can never share a cache entry.
+  const isCacheableArticle =
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    /^\/(academy\/[^/]+|blog\/[^/]+|blog\/topic\/[^/]+)$/.test(logicalPath) &&
+    !/^\/(academy|blog)\/(category|learning-paths|group|topic)$/.test(logicalPath)
 
   // Headers server components (and the root layout) read to render the right locale.
   const requestHeaders = new Headers(request.headers)
@@ -134,7 +154,11 @@ export async function middleware(request: NextRequest) {
   // explicit choice — write it to the cookie so subsequent unprefixed routes
   // (signin, glossary, etc.) automatically appear in the same language.
   const existingLang = request.cookies.get('askbiz_lang')?.value
-  if (hasLocalePrefix && existingLang !== locale) {
+  // Cacheable article pages never write the cookie: a Set-Cookie would make the
+  // response uncacheable, and crawlers (no cookie jar) would get one every hit.
+  if (isCacheableArticle) {
+    // no-op
+  } else if (hasLocalePrefix && existingLang !== locale) {
     response.cookies.set('askbiz_lang', locale, {
       path: '/',
       maxAge: 60 * 60 * 24 * 30,
@@ -211,7 +235,7 @@ export async function middleware(request: NextRequest) {
   const LOCALE_REDIRECT_PREFIXES = ['/', '/blog', '/academy', '/help', '/privacy', '/signin', '/signup']
   const needsLocaleRedirect =
     !hasLocalePrefix &&
-    !existingLang &&
+    (!existingLang || isCacheableArticle) &&
     locale !== DEFAULT_LOCALE &&
     LOCALE_REDIRECT_PREFIXES.some(p => logicalPath === p || logicalPath.startsWith(p + '/'))
   if (needsLocaleRedirect) {
@@ -259,9 +283,16 @@ export async function middleware(request: NextRequest) {
   if (hasLocalePrefix && logicalPath !== '/' && !STATIC_LOCALE_SEO_PATHS.has(logicalPath)) {
     const rewriteUrl = request.nextUrl.clone()
     rewriteUrl.pathname = logicalPath
+    if (isCacheableArticle) rewriteUrl.searchParams.set('_l', locale)
     const rewritten = NextResponse.rewrite(rewriteUrl, { request: { headers: requestHeaders } })
     response.cookies.getAll().forEach(c => rewritten.cookies.set(c))
+    if (isCacheableArticle && rewritten.cookies.getAll().length === 0) rewritten.headers.set(CDN_CACHE_HEADER, CDN_CACHE_VALUE)
     return applySecurityHeaders(rewritten)
+  }
+
+  // Unprefixed + default locale only (non-default was redirected above).
+  if (isCacheableArticle && !hasLocalePrefix && locale === DEFAULT_LOCALE && response.cookies.getAll().length === 0) {
+    response.headers.set(CDN_CACHE_HEADER, CDN_CACHE_VALUE)
   }
 
   // ── Security headers (belt-and-suspenders with next.config.js) ──────────────
