@@ -2,6 +2,10 @@ import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import HelpPageClient from './HelpPageClient'
 
+// Stays dynamic: HelpPageClient uses useSearchParams, so a static render would
+// ship only the empty Suspense fallback to crawlers.
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = {
   title: 'Help Center — AskBiz',
   description: 'Find answers to your AskBiz questions. Search articles covering getting started, integrations, Point of Sale, billing, analytics, data exports, and GDPR tools.',

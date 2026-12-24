@@ -1,6 +1,9 @@
+'use client'
+// Must never read headers()/cookies(): Next 14 renders the root not-found as part
+// of EVERY page, so a request read here makes the whole site dynamic (uncached).
 import Link from 'next/link'
-import { getLocale, getT } from '@/lib/i18n-server'
-import { localePath } from '@/lib/i18n-locale'
+import { useLang } from '@/components/LanguageProvider'
+import { localePath, toLocale } from '@/lib/i18n-locale'
 
 const ACC = '#d08a59'
 const BG  = '#f9f8f6'
@@ -20,8 +23,8 @@ const QUICK_LINKS = [
 ]
 
 export default function NotFound() {
-  const locale = getLocale()
-  const t = getT()
+  const { lang, tc: t } = useLang()
+  const locale = toLocale(lang)
   return (
     <div style={{ fontFamily: 'DM Sans, system-ui', background: BG, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <nav style={{ borderBottom: `1px solid ${BD}`, background: SF, padding: '0 clamp(16px,4vw,24px)', height: 54, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
