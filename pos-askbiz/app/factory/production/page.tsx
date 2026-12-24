@@ -5,7 +5,6 @@ import { usePosAuth } from '@/lib/hooks/usePosAuth'
 import { useLang } from '@/components/LanguageProvider'
 import LanguageToggle from '@/components/LanguageToggle'
 import { evaluateYield, YIELD_STATUS_COLOR } from '@/lib/factory-yield'
-import { getFactoryTypeTemplate } from '@/lib/factory-templates'
 import { compressImageToDataUrl } from '@/lib/pos-image-compress'
 import { factoryDayKey, setFactoryTz } from '@/lib/factory-tz-client'
 import { hasPermission } from '@/lib/pos-permissions'
@@ -122,6 +121,9 @@ export default function ProductionLogPage() {
   const [captures, setCaptures] = useState<Capture[]>([])
   const [loading, setLoading] = useState(true)
   const [factoryType, setFactoryType] = useState<string | null>(null)
+  // The yield summary is read from the same production-overview figures the Overview screen shows (all approved
+  // captures, units normalised, per factory) — never worked out here from the latest 100 rows in the table.
+  const [overviews, setOverviews] = useState<{ factoryName: string; data: any }[]>([])
 
   // filters
   const [fType, setFType] = useState<'' | CaptureType>('')
@@ -149,6 +151,7 @@ export default function ProductionLogPage() {
       .then(d => setFactoryType(d?.factory_type || null))
       .catch(() => {})
     loadOpenHolds()
+    loadOverviews()
   }, [authReady, session])
 
   // Re-fetch from the server whenever the date filter changes — a plain
@@ -213,6 +216,27 @@ export default function ProductionLogPage() {
     }
   }
 
+  async function loadOverviews() {
+    if (!session) return
+    try {
+      // An owner can run several factories: one card set per factory so their figures never blend. Staff are tied to one.
+      let factories: { id: string; name: string }[] = []
+      if (!session.isPin) {
+        const r = await fetch('/api/pos/locations', { headers: session.headers })
+        const j = r.ok ? await r.json() : null
+        factories = ((j?.locations || []) as any[]).filter(l => l.kind === 'factory').map(l => ({ id: l.id as string, name: (l.name as string) || '' }))
+      }
+      const targets = factories.length > 0 ? factories : [{ id: '', name: '' }]
+      const results = await Promise.all(targets.map(async f => {
+        try {
+          const r = await fetch('/api/pos/factory/production-overview' + (f.id ? `?location_id=${encodeURIComponent(f.id)}` : ''), { headers: session.headers })
+          return r.ok ? { factoryName: factories.length > 1 ? f.name : '', data: await r.json() } : null
+        } catch { return null }
+      }))
+      setOverviews(results.filter(Boolean) as { factoryName: string; data: any }[])
+    } catch { /* silent — the yield cards just don't show */ }
+  }
+
   async function loadOpenHolds() {
     if (!session) return
     try {
@@ -274,72 +298,31 @@ export default function ProductionLogPage() {
   const displayProduct = (name: string | null) =>
     (!name || name === '__other__') ? tc('factory_production.yield_unspecified') : name
 
-  // Build a product transformation map from the factory template.
-  // This maps output_product_name → input_product_name for factories like
-  // sesame oil pressing, where sesame seed (input) transforms to sesame oil (output).
-  // Without this map, yields are calculated per product-name independently,
-  // causing sesame seed intake and sesame oil output to never match.
-  const transformationMap: Record<string, { inputProduct: string; expectedYield: number }> = {}
-  if (factoryType) {
-    const template = getFactoryTypeTemplate(factoryType)
-    if (template?.suggestedRecipes) {
-      for (const recipe of template.suggestedRecipes) {
-        transformationMap[recipe.output_product_name] = {
-          inputProduct: recipe.input_product_name,
-          expectedYield: recipe.expected_yield_pct
-        }
+  // Yield summary — one card per factory that presses/processes a raw material into a bulk product.
+  // Every figure comes from /api/pos/factory/production-overview, so this screen and the Overview screen can never
+  // disagree: approved captures only, every quantity converted to one unit first, oil yield = kg of oil ÷ kg of
+  // raw material fed to the machine (never seed received into stock, never rejected or pending entries).
+  const yields = overviews
+    .filter(o => o.data?.output?.yield != null)
+    .map(o => {
+      const d = o.data
+      const pct: number = d.output.yield
+      const min: number | null = d.yieldMin ?? null
+      const max: number | null = d.yieldMax ?? null
+      let status: 'good' | 'warn' | 'bad' | 'neutral' = 'neutral'
+      if (min != null || max != null) {
+        status = 'good'
+        if (min != null && pct < min * 0.85) status = 'bad'
+        else if (min != null && pct < min) status = 'warn'
+        else if (max != null && pct > max * 1.15) status = 'bad'
+        else if (max != null && pct > max) status = 'warn'
       }
-    }
-  }
-
-  // Yield summary: output qty / intake qty per product
-  // ONLY count intake_feed (seed actually fed into press), not intake_arrival (received stock).
-  // When a product is an output of a transformation (sesame oil ← sesame seed),
-  // match it against its input product, not itself.
-  // Unit conversion: 1 kg oil ≈ 1.09 litres (sesame/groundnut/etc)
-  const OIL_KG_TO_LITRES = 1.09
-  const yieldMap: Record<string, { intake: number; output: number; transformedFrom?: string; intakeUnit?: string; outputUnit?: string }> = {}
-  for (const c of captures) {
-    const p = displayProduct(c.product_name)
-
-    if (c.type === 'intake_feed') {
-      // Only count seed actually fed into the press, not received/stored stock
-      yieldMap[p] = yieldMap[p] || { intake: 0, output: 0, intakeUnit: c.batch_ref || 'kg' }
-      yieldMap[p].intake += c.quantity || 0
-    } else if (c.type === 'output') {
-      // For outputs, check if this product is an output of a transformation
-      const transform = transformationMap[p]
-      if (transform) {
-        // This is a transformed product — key it by input name and mark it
-        const inputKey = transform.inputProduct
-        yieldMap[inputKey] = yieldMap[inputKey] || { intake: 0, output: 0, transformedFrom: p, outputUnit: c.batch_ref || 'litres' }
-
-        // Convert output from kg to litres if needed (oil)
-        let outputQty = c.quantity || 0
-        if (c.batch_ref === 'kg' || !c.batch_ref) {
-          // Oil logged as kg — convert to litres (1 kg ≈ 1.09 L)
-          outputQty = outputQty * OIL_KG_TO_LITRES
-        }
-        yieldMap[inputKey].output += outputQty
-      } else {
-        // No transformation — use the product name as-is
-        yieldMap[p] = yieldMap[p] || { intake: 0, output: 0, outputUnit: c.batch_ref || 'kg' }
-        yieldMap[p].output += c.quantity || 0
-      }
-    }
-  }
-  const yields = Object.entries(yieldMap)
-    .filter(([, v]) => v.intake > 0 || v.output > 0)
-    .map(([product, v]) => {
-      const pct = v.intake > 0 ? (v.output / v.intake) * 100 : null
-      // For transformed products, display as "input → output" to show the flow
-      const displayLabel = v.transformedFrom ? `${product} → ${v.transformedFrom}` : product
-      // Evaluate using the output product name (the actual product being made)
-      const evalProduct = v.transformedFrom || product
-      return { product: displayLabel, ...v, pct, evaluation: evaluateYield(pct, evalProduct, factoryType) }
+      const rawName = d.raw.names.length === 1 ? d.raw.names[0] : String(d.rawLabel || 'Raw material').replace(/\s*\(Material\)\s*$/i, '')
+      const outName = String(d.output.mainLabel || 'Output').replace(/\s+produced$/i, '')
+      const title = `${rawName} → ${outName}`
+      return { key: o.factoryName + title, title: o.factoryName ? `${o.factoryName}: ${title}` : title, pct, min, max, status,
+        output: d.output.main as number, outputUnit: d.output.mainUnit as string, intake: d.raw.used as number, intakeUnit: d.raw.unit as string }
     })
-    .sort((a, b) => (b.output + b.intake) - (a.output + a.intake))
-    .slice(0, 8)
 
   // By-production-run breakdown — additive, alongside (not replacing) the
   // global per-product summary above. Only covers captures a worker
@@ -351,21 +334,39 @@ export default function ProductionLogPage() {
   // parchment, rice's parboiled paddy) then continuing to process the
   // rest — the global summary divides by the WHOLE intake for both
   // outputs; this divides each run's own output by only its own intake.
-  const runMap: Record<string, { run_ref: string; intake: { product: string; qty: number }[]; outputs: { product: string; qty: number; isIntermediate: boolean }[] }> = {}
+  // Quantities are put in kg before a run's output is divided by its intake (a run's seed is logged in kg and its oil
+  // in litres or kg; tonnes and grams occur too). Counts (pieces, bags…) can't be turned into kg, so they are listed but not added.
+  // Only approved captures count; only seed actually FED to the machine is intake (not stock received); runs are matched
+  // ignoring capital letters and stray spaces in the run name.
+  const COUNT_UNIT = /^(pcs?|pieces?|bags?|sacks?|box(es)?|packs?|units?|nos?|items?)$/
+  const OIL_LITRES_PER_KG = 1.09
+  const runQtyKg = (c: Capture): number | null => {
+    const q = Number(c.quantity) || 0
+    const u = (c.batch_ref || 'kg').trim().toLowerCase().replace(/\.$/, '')
+    if (/^(t|ton|tons|tonne|tonnes|mt)$/.test(u)) return q * 1000
+    if (/^(g|gm|gram|grams)$/.test(u)) return q / 1000
+    if (/^(l|lt|ltr|ltrs|litre|litres|liter|liters)$/.test(u)) return /oil/i.test(c.product_name || '') ? q / OIL_LITRES_PER_KG : null
+    if (COUNT_UNIT.test(u)) return null
+    return q
+  }
+  const runLabel = (c: Capture) => `${(Number(c.quantity) || 0).toLocaleString()} ${(c.batch_ref || 'kg').trim() || 'kg'}`
+  const runMap: Record<string, { run_ref: string; intake: { product: string; label: string; kg: number | null }[]; outputs: { product: string; label: string; kg: number | null; isIntermediate: boolean }[] }> = {}
   for (const c of captures) {
-    if (!c.production_run?.id) continue
-    const key = c.production_run.id
-    if (!runMap[key]) runMap[key] = { run_ref: c.production_run.run_ref || key.slice(0, 8), intake: [], outputs: [] }
+    if (!c.production_run?.id || c.status !== 'approved') continue
+    const ref = (c.production_run.run_ref || c.production_run.id.slice(0, 8)).trim()
+    const key = ref.toLowerCase().replace(/\s+/g, ' ')
+    if (!runMap[key]) runMap[key] = { run_ref: ref, intake: [], outputs: [] }
     const p = displayProduct(c.product_name)
-    if (c.type === 'intake' || c.type === 'intake_arrival' || c.type === 'intake_feed') runMap[key].intake.push({ product: p, qty: c.quantity || 0 })
-    if (c.type === 'output') runMap[key].outputs.push({ product: p, qty: c.quantity || 0, isIntermediate: !!c.is_intermediate })
+    if (c.type === 'intake' || c.type === 'intake_feed') runMap[key].intake.push({ product: p, label: runLabel(c), kg: runQtyKg(c) })
+    if (c.type === 'output') runMap[key].outputs.push({ product: p, label: runLabel(c), kg: runQtyKg(c), isIntermediate: !!c.is_intermediate })
   }
   const runs = Object.values(runMap)
     .filter(r => r.intake.length > 0 || r.outputs.length > 0)
     .map(r => {
-      const totalIntake = r.intake.reduce((s, i) => s + i.qty, 0)
-      const totalOutput = r.outputs.reduce((s, o) => s + o.qty, 0)
-      return { ...r, totalIntake, totalOutput, pct: totalIntake > 0 ? (totalOutput / totalIntake) * 100 : null }
+      const totalIntake = r.intake.reduce((s, i) => s + (i.kg || 0), 0)
+      const totalOutput = r.outputs.reduce((s, o) => s + (o.kg || 0), 0)
+      // A yield needs both sides: a run with seed fed but no output logged under the same name has no yield yet, not 0%.
+      return { ...r, totalIntake, totalOutput, pct: totalIntake > 0 && totalOutput > 0 ? (totalOutput / totalIntake) * 100 : null }
     })
     .sort((a, b) => (b.totalIntake + b.totalOutput) - (a.totalIntake + a.totalOutput))
     .slice(0, 8)
@@ -413,38 +414,29 @@ export default function ProductionLogPage() {
             <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 14 }}>{tc('factory_production.yield_summary_title')} <span style={{ fontSize: 12, color: '#64748b', fontWeight: 400 }}>{tc('factory_production.yield_summary_hint')}</span></div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
               {yields.map((y, idx) => (
-                <div key={y.product} className="pos-item" style={{ background: '#0f172a', borderRadius: 8, padding: '14px 16px', animationDelay: `${Math.min(idx, 8) * 40}ms` }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: 8 }}>{y.product}</div>
+                <div key={y.key} className="pos-item" style={{ background: '#0f172a', borderRadius: 8, padding: '14px 16px', animationDelay: `${Math.min(idx, 8) * 40}ms` }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: 8 }}>{y.title}</div>
 
-                  {/* Main percentage + status */}
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
-                    <span style={{ fontSize: 24, fontWeight: 700, color: YIELD_STATUS_COLOR[y.evaluation.status] }}>
-                      {y.pct == null ? '—' : `${y.pct.toFixed(0)}%`}
-                    </span>
-                    <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: y.evaluation.matchedRecipe ? '#22c55e1a' : '#64748b1a', color: y.evaluation.matchedRecipe ? '#22c55e' : '#64748b', fontWeight: 600 }}>
-                      {y.evaluation.matchedRecipe ? '✓ recipe' : 'no recipe'}
-                    </span>
+                    <span style={{ fontSize: 24, fontWeight: 700, color: YIELD_STATUS_COLOR[y.status] }}>{y.pct.toFixed(1)}%</span>
                   </div>
 
-                  {/* Output and intake details */}
                   <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 6 }}>
-                    <div>📤 Output: <strong>{y.output.toLocaleString()}</strong> {y.outputUnit}</div>
-                    <div>📥 Intake: <strong>{y.intake.toLocaleString()}</strong> {y.intakeUnit}</div>
+                    <div>📤 Output: <strong>{y.output.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong> {y.outputUnit}</div>
+                    <div>📥 Fed to machine: <strong>{y.intake.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong> {y.intakeUnit}</div>
                   </div>
 
-                  {/* Expected range — always show if available */}
-                  {y.evaluation.min != null && (
+                  {y.min != null && (
                     <div style={{ fontSize: 10, color: '#64748b', padding: '6px 8px', background: '#334155', borderRadius: 4, marginTop: 6 }}>
-                      Normal: <strong>{y.evaluation.min}–{y.evaluation.max ?? y.evaluation.min}%</strong>
+                      Normal: <strong>{y.min}–{y.max ?? y.min}%</strong>
                     </div>
                   )}
 
-                  {/* Status indicator */}
-                  {y.evaluation.status !== 'neutral' && (
-                    <div style={{ fontSize: 9, marginTop: 6, padding: '3px 6px', borderRadius: 3, background: YIELD_STATUS_COLOR[y.evaluation.status] + '1a', color: YIELD_STATUS_COLOR[y.evaluation.status], fontWeight: 600 }}>
-                      {y.evaluation.status === 'good' && '✓ Within range'}
-                      {y.evaluation.status === 'warn' && '⚠ Caution'}
-                      {y.evaluation.status === 'bad' && '✕ Below range'}
+                  {y.status !== 'neutral' && (
+                    <div style={{ fontSize: 9, marginTop: 6, padding: '3px 6px', borderRadius: 3, background: YIELD_STATUS_COLOR[y.status] + '1a', color: YIELD_STATUS_COLOR[y.status], fontWeight: 600 }}>
+                      {y.status === 'good' && '✓ Within range'}
+                      {y.status === 'warn' && '⚠ Caution'}
+                      {y.status === 'bad' && '✕ Outside range'}
                     </div>
                   )}
                 </div>
@@ -468,16 +460,16 @@ export default function ProductionLogPage() {
                 <div key={r.run_ref + idx} className="pos-item" style={{ background: '#0f172a', borderRadius: 8, padding: '12px 14px', animationDelay: `${Math.min(idx, 8) * 40}ms` }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: '#0ea5e9', fontFamily: 'monospace', marginBottom: 8 }}>{r.run_ref}</div>
                   {r.intake.map((i, ii) => (
-                    <div key={ii} style={{ fontSize: 12, color: '#94a3b8', marginBottom: 2 }}>→ {tc('factory_production.runs_in', { qty: i.qty.toLocaleString(), product: i.product })}</div>
+                    <div key={ii} style={{ fontSize: 12, color: '#94a3b8', marginBottom: 2 }}>→ {tc('factory_production.runs_in', { qty: i.label, product: i.product })}</div>
                   ))}
                   {r.outputs.map((o, oi) => (
                     <div key={oi} style={{ fontSize: 12, color: o.isIntermediate ? '#0ea5e9' : '#22c55e', marginBottom: 2 }}>
-                      ← {tc('factory_production.runs_out', { qty: o.qty.toLocaleString(), product: o.product })}
+                      ← {tc('factory_production.runs_out', { qty: o.label, product: o.product })}
                       {o.isIntermediate && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 700, background: '#0ea5e91a', padding: '1px 5px', borderRadius: 5 }}>{tc('factory_production.intermediate_badge')}</span>}
                     </div>
                   ))}
                   {r.pct != null && (
-                    <div style={{ fontSize: 16, fontWeight: 700, color: YIELD_STATUS_COLOR[evaluateYield(r.pct, r.outputs[0]?.product || '', factoryType).status], marginTop: 6 }}>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: YIELD_STATUS_COLOR[evaluateYield(r.pct, r.outputs[0]?.product || '', factoryType || overviews[0]?.data?.factoryType || null).status], marginTop: 6 }}>
                       {r.pct.toFixed(0)}%
                     </div>
                   )}

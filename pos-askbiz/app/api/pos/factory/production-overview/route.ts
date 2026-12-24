@@ -66,7 +66,11 @@ export async function GET(req: NextRequest) {
         ...base,
         raw: { arrived: r.totalArrival, used: r.totalFeedUsed, remaining: r.remainingArrival, ratePerUnit: r.costPerKg, cost: r.feedCost, unit: 'kg', names: ['Sesame seed'] },
         output: { main: r.oilProduced, mainUnit: 'L', mainLabel: 'Oil produced', byproduct: r.wastage, byproductUnit: 'kg', yield: r.totalFeedUsed > 0 ? r.yield : null },
-        units: { produced: r.jerrycansProduced, dispatched: r.jerrycansDispatched, inStock: r.jerrycansInStock, unitCost: r.jerrycanCost },
+        units: {
+          produced: r.jerrycansProduced, dispatched: r.jerrycansDispatched, inStock: r.jerrycansInStock, unitCost: r.jerrycanCost,
+          // In stock restarts from the latest physical count: counted + packed since − dispatched since.
+          counted: r.stock?.byKind?.cans?.countedAt ? { qty: r.stock.byKind.cans.base, at: r.stock.byKind.cans.countedAt, packedSince: r.stock.byKind.cans.in, dispatchedSince: r.stock.byKind.cans.out } : null,
+        },
         value: { raw: r.rawMaterialsCost, finished: r.finishedGoodsValue, byproduct: r.wasteStockValue, total: r.totalStockValue },
         money: { revenue: r.totalRevenue, cogs: r.costOfGoods, margin: r.grossMargin, soldUnits: (r.jerrycansProduced || 0) - (r.jerrycansInStock || 0), byproductSoldCost: Math.round((r.stock?.wasteDispatched || 0) * (r.wasteCostPerKg || 0)) },
         products: (r.genericStock || []).length ? r.genericStock : [],

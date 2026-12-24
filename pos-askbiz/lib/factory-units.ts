@@ -127,3 +127,18 @@ export function allowedUnitsFor(factoryType: string | null | undefined, captureT
   if (captureType === 'output' && P.kind === 'liquid') return ['litres', 'kg']
   return ['kg', 'tonnes', 'g']
 }
+
+/**
+ * Jerrycans logged under the bulk oil's name. "Sesame oil" in PIECES (or a packaging entry, which is always a count of packs)
+ * is a number of jerrycans, not oil in kg — it was being left out of the kg totals as "not counted" and out of the
+ * jerrycan balance. Renaming those captures to the factory's pack name makes every screen count them as cans.
+ */
+export function foldLooseCans<T extends UnitCapture>(caps: T[], canName: string, bulkName: RegExp = /^sesame oil$/i): T[] {
+  return caps.map(c => {
+    const nm = (c.product_name || '').trim()
+    if (!bulkName.test(nm)) return c
+    const isCount = classifyUnit(c.batch_ref).dim === 'count'
+    if (c.type === 'packaging' || ((c.type === 'output' || c.type === 'dispatch') && isCount)) return { ...c, product_name: canName }
+    return c
+  })
+}
