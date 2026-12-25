@@ -33,6 +33,8 @@ export default function InventoryPage() {
   const [restockQty, setRestockQty] = useState('')
   const [restockError, setRestockError] = useState('')
   const [updateMode, setUpdateMode] = useState<'add' | 'set'>('add')
+  const [priceEditing, setPriceEditing] = useState<string | null>(null)
+  const [priceInput, setPriceInput] = useState('')
   const [filter, setFilter]       = useState<'all' | 'low' | 'out' | 'expiring'>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -396,6 +398,39 @@ export default function InventoryPage() {
     }
     setItems(prev => prev.map(i => i.id === item.id ? { ...i, stock_qty: newQty } : i))
     setRestocking(null); setRestockQty('')
+  }
+
+  const handleSavePrice = async (item: InventoryItem) => {
+    if (!staff) return
+    const price = parseFloat(priceInput)
+    if (isNaN(price) || price < 0) { setRestockError(tc('inventory.err_invalid_price')); return }
+    setRestockError('')
+    const clientTxId = generateClientTxId('pricefix')
+    const body = { id: item.id, sale_price: price, client_tx_id: clientTxId }
+    try {
+      const res = await fetch(`${API}/api/pos/inventory`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...posHeaders(staff) },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        setRestockError(data.error || tc('inventory.err_save_failed_inputs'))
+        return
+      }
+    } catch {
+      try {
+        await enqueueOfflineWrite({
+          client_tx_id: clientTxId, owner_id: staff.owner_id, staff_id: staff.id,
+          endpoint: '/api/pos/inventory', method: 'PATCH', body, created_at: new Date().toISOString(),
+        })
+      } catch (queueErr) {
+        setRestockError(queueErr instanceof OfflineQueueQuotaError ? queueErr.message : tc('inventory.err_save_failed_connection'))
+        return
+      }
+    }
+    setItems(prev => prev.map(i => i.id === item.id ? { ...i, sale_price: price } : i))
+    setPriceEditing(null); setPriceInput('')
   }
 
   const todayMs = new Date().setHours(0,0,0,0)
@@ -802,7 +837,7 @@ export default function InventoryPage() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span style={{ fontSize: 11, fontWeight: 700, color: status.color, background: status.bg, padding: '3px 9px', borderRadius: 9999 }}>{status.label}</span>
-                    <button onClick={() => { setRestocking(restocking === item.id ? null : item.id); setRestockQty(''); setUpdateMode('add'); setRestockError('') }}
+                    <button onClick={() => { setRestocking(restocking === item.id ? null : item.id); setRestockQty(''); setUpdateMode('add'); setRestockError(''); setPriceEditing(null) }}
                       style={{ padding: '7px 12px', borderRadius: 9, background: `rgba(208,138,89,.1)`, border: `1px solid rgba(208,138,89,.2)`, color: ACC, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
                       {tc('inventory.update_stock_button')}
                     </button>
@@ -848,6 +883,30 @@ export default function InventoryPage() {
                       <button onClick={() => handleRestock(item)} style={{ padding: '10px 20px', borderRadius: 10, background: ACC, color: '#fff', fontSize: 14, fontWeight: 700, border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}>
                         {updateMode === 'add' ? tc('inventory.btn_add') : tc('inventory.btn_set')}
                       </button>
+                    </div>
+                    {/* Edit selling price */}
+                    <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px dashed var(--pos-border)' }}>
+                      {priceEditing === item.id ? (
+                        <>
+                          <div style={{ fontSize: 11, color: 'var(--pos-hint)', marginBottom: 8 }}>{tc('inventory.edit_price_label')} ({sym}{item.sale_price.toFixed(2)})</div>
+                          <div style={{ display: 'flex', gap: 10 }}>
+                            <input
+                              type="number" inputMode="decimal" min="0" step="0.01"
+                              value={priceInput}
+                              onChange={e => setPriceInput(e.target.value)}
+                              onKeyDown={e => e.key === 'Enter' && handleSavePrice(item)}
+                              autoFocus
+                              style={{ flex: 1, padding: '10px 12px', borderRadius: 10, border: '1.5px solid var(--pos-border)', fontSize: 15, fontFamily: 'inherit', background: 'var(--pos-bg)', color: 'var(--pos-ink)', boxSizing: 'border-box' }}
+                            />
+                            <button onClick={() => handleSavePrice(item)} style={{ padding: '10px 20px', borderRadius: 10, background: ACC, color: '#fff', fontSize: 14, fontWeight: 700, border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}>{tc('inventory.btn_save_price')}</button>
+                          </div>
+                        </>
+                      ) : (
+                        <button onClick={() => { setPriceEditing(item.id); setPriceInput(String(item.sale_price)); setRestockError('') }}
+                          style={{ padding: '8px 14px', borderRadius: 9, background: 'transparent', border: '1px solid var(--pos-border)', color: ACC, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
+                          ✎ {tc('inventory.edit_price_button')}
+                        </button>
+                      )}
                     </div>
                     {restockError && (
                       <div style={{ marginTop: 8, fontSize: 12, color: 'var(--pos-danger)' }}>{restockError}</div>

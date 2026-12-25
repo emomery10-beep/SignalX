@@ -119,6 +119,8 @@ export default function SellPage() {
 
   // Cart editing
   const [editNoteIdx, setEditNoteIdx] = useState<number | null>(null)
+  const [editPriceIdx, setEditPriceIdx] = useState<number | null>(null)
+  const [priceDraft, setPriceDraft] = useState('')
   const [noteInput, setNoteInput]     = useState('')
   const [kgInputs, setKgInputs]       = useState<Record<number, string>>({})
   const [checkoutError, setCheckoutError] = useState('')
@@ -505,6 +507,10 @@ export default function SellPage() {
       next[idx] = { ...next[idx], qty: Math.max(0, next[idx].qty + delta) }
       return next.filter(i => i.qty > 0)
     })
+  }
+
+  const setItemPrice = (idx: number, price: number) => {
+    setCart(prev => prev.map((i, j) => j === idx ? { ...i, unit_price: price } : i))
   }
 
   const saveNote = (idx: number) => {
@@ -1131,7 +1137,28 @@ export default function SellPage() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 40px 14px 16px' }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--pos-ink)' }}>{item.name}</div>
-                  <div style={{ fontSize: 13, color: 'var(--pos-muted)' }}>{sym}{item.unit_price.toFixed(2)} {item.unit === 'kg' ? tc('sell.per_kg') : tc('sell.each')}</div>
+                  {editPriceIdx === idx ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                      <span style={{ fontSize: 13, color: 'var(--pos-muted)' }}>{sym}</span>
+                      <input
+                        autoFocus type="number" inputMode="decimal" min="0" step="0.01"
+                        value={priceDraft}
+                        onChange={e => setPriceDraft(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') { const v = parseFloat(priceDraft); if (!isNaN(v) && v >= 0) setItemPrice(idx, v); setEditPriceIdx(null) }
+                          if (e.key === 'Escape') setEditPriceIdx(null)
+                        }}
+                        onBlur={() => { const v = parseFloat(priceDraft); if (!isNaN(v) && v >= 0) setItemPrice(idx, v); setEditPriceIdx(null) }}
+                        style={{ width: 110, padding: '6px 8px', borderRadius: 8, border: '1.5px solid #d08a59', fontSize: 15, fontWeight: 700, fontFamily: 'inherit', color: 'var(--pos-ink)', background: 'var(--pos-surface)', boxSizing: 'border-box' }}
+                      />
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => { setEditPriceIdx(idx); setPriceDraft(String(item.unit_price)) }}
+                      aria-label={tc('sell.change_price')}
+                      style={{ padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: 'var(--pos-muted)', textAlign: 'left', textDecoration: 'underline dotted', textUnderlineOffset: 3 }}
+                    >{sym}{item.unit_price.toFixed(2)} {item.unit === 'kg' ? tc('sell.per_kg') : tc('sell.each')} ✎</button>
+                  )}
                   {item.notes && <div style={{ fontSize: 12, color: ACC, marginTop: 2 }}>📝 {item.notes}</div>}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

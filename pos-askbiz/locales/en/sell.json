@@ -78,6 +78,8 @@
   "save": "Save",
   "edit_note": "Edit note",
   "add_note_modifier": "Add note / modifier",
+  "change_price": "Change price",
+  "price_edited_hint": "Price changed for this sale only",
   "total": "Total",
   "checkout_arrow": "Checkout →",
   "cancel_heading": "Cancel {heading}",
