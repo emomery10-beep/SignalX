@@ -1246,6 +1246,40 @@ export default function SellPage() {
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '8px 20px' }}>
+        {/* Items — tap a price to change it for this sale */}
+        <div style={{ padding: '10px 16px', background: 'var(--pos-surface)', borderRadius: 16, border: '1px solid var(--pos-border)', marginBottom: 14 }}>
+          {cart.map((item, i) => (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: i < cart.length - 1 ? '1px solid var(--pos-border)' : 'none' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--pos-ink)' }}>{item.name} ×{item.qty}{item.unit === 'kg' ? 'kg' : ''}</div>
+                {editPriceIdx === i ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                    <span style={{ fontSize: 13, color: 'var(--pos-muted)' }}>{sym}</span>
+                    <input
+                      autoFocus type="number" inputMode="decimal" min="0" step="0.01"
+                      value={priceDraft}
+                      onChange={e => setPriceDraft(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') { const v = parseFloat(priceDraft); if (!isNaN(v) && v >= 0) setItemPrice(i, v); setEditPriceIdx(null) }
+                        if (e.key === 'Escape') setEditPriceIdx(null)
+                      }}
+                      onBlur={() => { const v = parseFloat(priceDraft); if (!isNaN(v) && v >= 0) setItemPrice(i, v); setEditPriceIdx(null) }}
+                      style={{ width: 110, padding: '6px 8px', borderRadius: 8, border: '1.5px solid #d08a59', fontSize: 15, fontWeight: 700, fontFamily: 'inherit', color: 'var(--pos-ink)', background: 'var(--pos-surface)', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => { setEditPriceIdx(i); setPriceDraft(String(item.unit_price)) }}
+                    aria-label={tc('sell.change_price')}
+                    style={{ padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: 'var(--pos-muted)', textAlign: 'left', textDecoration: 'underline dotted', textUnderlineOffset: 3 }}
+                  >{sym}{item.unit_price.toFixed(2)} {item.unit === 'kg' ? tc('sell.per_kg') : tc('sell.each')} ✎</button>
+                )}
+              </div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--pos-ink)' }}>{sym}{(item.qty * item.unit_price).toFixed(2)}</div>
+            </div>
+          ))}
+        </div>
+
         {/* Total summary */}
         <div style={{ padding: '20px', background: 'var(--pos-surface)', borderRadius: 16, border: '1px solid var(--pos-border)', marginBottom: 14 }}>
           {discountAmt > 0 ? (
