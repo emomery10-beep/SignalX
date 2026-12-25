@@ -39,7 +39,7 @@ export interface SegmentInfo {
 }
 
 const MISSING_TEXT: Record<string, string> = {
-  labour_electricity_rates: 'labour and electricity rates are not set (Factory → Costing → Your cost rates)',
+  labour_electricity_rates: 'labour and electricity rates are not set (Factory → Costing → Operating Costs → Save as my rates)',
   raw_material_price: 'no priced raw-material delivery yet',
   finished_goods_output: 'no finished cans produced yet',
 }
@@ -86,7 +86,7 @@ export function FactoryCostNotes({ info, sym }: { info: SegmentInfo | undefined;
           {f.cycle && (
             <div style={{ fontSize: 11, color: 'var(--tx3)', marginBottom: 10 }}>
               {f.cycle.basis === 'all_time' ? 'Nothing was finished in the cost cycle, so all production so far is used' : `Cost cycle: ${fmtDay(f.cycle.from)} – ${fmtDay(f.cycle.to)} (${f.cycle.days} days)`}
-              {' · '}change it under Factory → Costing → Your cost rates
+              {' · '}change it under Factory → Costing → Operating Costs → Save as my rates
             </div>
           )}
           <table style={{ display: 'table', width: '100%', borderCollapse: 'collapse', fontSize: 12, color: 'var(--tx2)' }}>

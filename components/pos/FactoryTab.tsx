@@ -2649,45 +2649,32 @@ function CostingView({ intakes: intakesAll, outputs: outputsAll, wastages: wasta
       .catch(() => {})
     return () => { live = false }
   }, [ratesQs])
+  // Saves what Operating Costs shows (staff/day, electricity/working day, overhead/month, cycle, pack size)
+  // so the CFO uses the same numbers. There is no separate rates form: this is the one place.
   const saveRates = async () => {
     setRatesMsg(null)
-    const unitL = Number(rateUnitLitres)
+    if ((selectedLocation === 'all' || !selectedLocation) && ratesNeedFactory) { setRatesMsg('Select a factory above to save its rates'); return }
+    const staff = Math.round(effectiveStaffCostPerDay * 100) / 100
+    const elec = Math.round(electricityCostPerDay)
+    const unitL = Number(unitLitres)
     if (P.defaultUnitLitres != null && (!Number.isFinite(unitL) || unitL <= 0)) { setRatesMsg('Enter a valid pack size'); return }
-    const labourAmount = Number(rateStaff)
-    const staff = Math.round((labourAmount / LABOUR_DAYS[rateLabourPeriod]) * 100) / 100
-    const bill = Number(rateBill)
-    let newCycle: FactoryCycle
-    if (rateCycleMode === 'range') {
-      const spanOk = rateCycleFrom && rateCycleTo && rateCycleFrom <= rateCycleTo && (Date.parse(rateCycleTo + 'T00:00:00Z') - Date.parse(rateCycleFrom + 'T00:00:00Z')) / 86_400_000 < MAX_CYCLE_DAYS
-      if (!spanOk) { setRatesMsg('Pick a start date on or before the end date (at most a year)'); return }
-      newCycle = { mode: 'range', from: rateCycleFrom, to: rateCycleTo }
-    } else {
-      const dn = Math.floor(Number(rateCycleDays))
-      if (!Number.isFinite(dn) || dn < 1 || dn > MAX_CYCLE_DAYS) { setRatesMsg(`Cycle days must be between 1 and ${MAX_CYCLE_DAYS}`); return }
-      newCycle = { mode: 'days', days: dn }
-    }
-    const elec = bill > 0 ? Math.round(bill / 26) : Number(rateElec) // monthly bill ÷ 26 working days (Mon–Sat)
     if (!Number.isFinite(staff) || staff < 0 || !Number.isFinite(elec) || elec < 0) { setRatesMsg('Enter valid amounts'); return }
     setRatesBusy(true)
     try {
       const res = await fetch(`/api/pos/factory/cost-settings${ratesQs}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          staff_per_day: staff, electricity_per_day: elec, overhead: Number(rateOverhead) || 0,
+          staff_per_day: staff, electricity_per_day: elec, overhead: overheadOverride || 0,
           electricity_basis: {
-            ...(bill > 0 ? { mode: 'monthly_bill', monthly_bill: bill, working_days: 26 } : { mode: 'per_day' }),
-            labour: { period: rateLabourPeriod, amount: labourAmount },
-            cycle: newCycle,
+            mode: 'per_day',
+            labour: { period: 'day', amount: staff },
+            cycle,
             ...(P.defaultUnitLitres != null ? { unit: { litres: unitL } } : {}),
           },
         }),
       })
       if (!res.ok) { const e = await res.json().catch(() => ({})); setRatesMsg(e.error || 'Could not save'); return }
-      setLaborRateMode('day'); setStaffDayRate(staff); setStaffHourlyRate(Math.round(staff / DEFAULT_MOTOR_HOURS_PER_DAY))
-      setElectricityPerDayInput(elec); setRateElec(String(elec)); setRateBill('')
-      setOverheadOverride(Number(rateOverhead) || 0)
-      setCycle(newCycle)
-      if (P.defaultUnitLitres != null) setUnitLitres(unitL)
+      setElectricityPerDayInput(elec)
       setRatesConfigured(true); setRatesSaved(true); setRatesMsg('Saved — the CFO now uses these rates')
     } catch { setRatesMsg('Could not save') } finally { setRatesBusy(false) }
   }
@@ -3063,128 +3050,6 @@ function CostingView({ intakes: intakesAll, outputs: outputsAll, wastages: wasta
           {costDiffers && <div style={{ marginTop: 4 }}>{tc('pos_factory.cost_differs', { local: fmt(currencySymbol, costPerJerrycan) })}</div>}
         </div>
       )}
-      {/* Cost rates — saved per factory, shared with the CFO */}
-      <div style={{ padding: 14, borderRadius: 12, border: '1px solid var(--b)', background: 'var(--sf)', marginBottom: 16 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, color: 'var(--tx)' }}>Your cost rates ({currencySymbol})</div>
-        <div style={{ fontSize: 10, color: 'var(--tx3)', marginBottom: 10 }}>
-          Labour (daily, weekly or monthly) and electricity, saved for this factory. The CFO uses the same numbers.
-        </div>
-        {(selectedLocation === 'all' || !selectedLocation) && ratesNeedFactory ? (
-          <div role="status" style={{ fontSize: 11, color: 'var(--tx2)' }}>Select a factory above to set its rates.</div>
-        ) : (
-          <>
-            {!ratesConfigured && (
-              <div role="status" style={{ fontSize: 11, color: 'var(--tx)', marginBottom: 10 }}>
-                Not set yet. Labour and electricity are left out of cost until you enter your own rates.
-              </div>
-            )}
-            <div style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 10, color: 'var(--tx2)', marginBottom: 6 }}>Labour — what you pay your staff in total</div>
-              <div role="group" aria-label="Labour pay period" style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
-                {([['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']] as const).map(([k, lbl]) => (
-                  <button
-                    key={k} type="button" onClick={() => setRateLabourPeriod(k)} aria-pressed={rateLabourPeriod === k}
-                    style={{ minHeight: 36, padding: '0 14px', borderRadius: 9999, fontSize: 11, fontWeight: rateLabourPeriod === k ? 700 : 500, cursor: 'pointer', border: rateLabourPeriod === k ? `1.5px solid ${ACC}` : '1px solid var(--b)', background: rateLabourPeriod === k ? ACC_BG : 'var(--sf)', color: rateLabourPeriod === k ? ACC : 'var(--tx2)' }}
-                  >{lbl}</button>
-                ))}
-              </div>
-              <label htmlFor="rate-staff" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10, color: 'var(--tx2)', maxWidth: 260 }}>
-                Labour per {rateLabourPeriod === 'day' ? 'day' : rateLabourPeriod === 'week' ? 'week' : 'month'} ({currencySymbol})
-                <input
-                  id="rate-staff" type="number" inputMode="decimal" min={0} value={rateStaff}
-                  onChange={e => setRateStaff(e.target.value)}
-                  style={{ minHeight: 40, padding: '0 10px', borderRadius: 8, border: '1px solid var(--b)', background: 'var(--ev)', color: 'var(--tx)', fontSize: 13 }}
-                />
-              </label>
-              {Number(rateStaff) > 0 && (
-                <div style={{ fontSize: 10, color: 'var(--tx3)', marginTop: 6 }}>
-                  = {fmt(currencySymbol, Number(rateStaff) / LABOUR_DAYS[rateLabourPeriod])} per working day
-                  {rateLabourPeriod === 'week' ? ' (÷ 6 days, Mon–Sat)' : rateLabourPeriod === 'month' ? ' (÷ 26 working days)' : ''}
-                  {' · '}≈ {fmt(currencySymbol, (Number(rateStaff) / LABOUR_DAYS[rateLabourPeriod]) * 6)}/week · ≈ {fmt(currencySymbol, (Number(rateStaff) / LABOUR_DAYS[rateLabourPeriod]) * 26)}/month
-                </div>
-              )}
-            </div>
-            <div style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 10, color: 'var(--tx2)', marginBottom: 6 }}>Cost cycle — the period each cost per {U.noun} is worked out over</div>
-              <div role="group" aria-label="Cost cycle type" style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
-                {([['days', 'Last number of days'], ['range', 'Exact dates']] as const).map(([k, lbl]) => (
-                  <button
-                    key={k} type="button" onClick={() => setRateCycleMode(k)} aria-pressed={rateCycleMode === k}
-                    style={{ minHeight: 36, padding: '0 14px', borderRadius: 9999, fontSize: 11, fontWeight: rateCycleMode === k ? 700 : 500, cursor: 'pointer', border: rateCycleMode === k ? `1.5px solid ${ACC}` : '1px solid var(--b)', background: rateCycleMode === k ? ACC_BG : 'var(--sf)', color: rateCycleMode === k ? ACC : 'var(--tx2)' }}
-                  >{lbl}</button>
-                ))}
-              </div>
-              {rateCycleMode === 'days' ? (
-                <label htmlFor="rate-cycle-days" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10, color: 'var(--tx2)', maxWidth: 260 }}>
-                  Days in the cycle (default {DEFAULT_CYCLE_DAYS})
-                  <input
-                    id="rate-cycle-days" type="number" inputMode="numeric" min={1} max={MAX_CYCLE_DAYS} value={rateCycleDays}
-                    onChange={e => setRateCycleDays(e.target.value)}
-                    style={{ minHeight: 40, padding: '0 10px', borderRadius: 8, border: '1px solid var(--b)', background: 'var(--ev)', color: 'var(--tx)', fontSize: 13 }}
-                  />
-                </label>
-              ) : (
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  {([['rate-cycle-from', 'From', rateCycleFrom, setRateCycleFrom], ['rate-cycle-to', 'To', rateCycleTo, setRateCycleTo]] as const).map(([id, label, val, set]) => (
-                    <label key={id} htmlFor={id} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10, color: 'var(--tx2)' }}>
-                      {label}
-                      <input
-                        id={id} type="date" value={val} onChange={e => set(e.target.value)}
-                        style={{ minHeight: 40, padding: '0 10px', borderRadius: 8, border: '1px solid var(--b)', background: 'var(--ev)', color: 'var(--tx)', fontSize: 13 }}
-                      />
-                    </label>
-                  ))}
-                </div>
-              )}
-              <div style={{ fontSize: 10, color: 'var(--tx3)', marginTop: 6 }}>
-                Now showing {cycleWin.from} to {cycleWin.to} ({cycleWin.days} days{chargedDays !== cycleWin.days ? `; ${chargedDays} charged — days before your first production are free` : ''}). Material, {U.plural} made, labour, electricity and overhead all use this same period. Save to apply.
-              </div>
-            </div>
-            {P.defaultUnitLitres != null && (
-              <div style={{ marginBottom: 12 }}>
-                <label htmlFor="rate-unit" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10, color: 'var(--tx2)', maxWidth: 260 }}>
-                  Pack size you sell (litres) — costs are worked out per {U.title}
-                  <input
-                    id="rate-unit" type="number" inputMode="decimal" min={0} step="any" value={rateUnitLitres}
-                    onChange={e => setRateUnitLitres(e.target.value)}
-                    style={{ minHeight: 40, padding: '0 10px', borderRadius: 8, border: '1px solid var(--b)', background: 'var(--ev)', color: 'var(--tx)', fontSize: 13 }}
-                  />
-                </label>
-                <div style={{ fontSize: 10, color: 'var(--tx3)', marginTop: 4 }}>e.g. 20 for a jerrycan, 1 or 0.5 for a bottle. Save to apply.</div>
-              </div>
-            )}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-              {([
-                ['rate-elec', 'Electricity per working day', rateElec, setRateElec],
-                ['rate-bill', 'or monthly electricity bill', rateBill, setRateBill],
-                ['rate-oh', 'Overhead per month (rent, repairs, filters…)', rateOverhead, setRateOverhead],
-              ] as const).map(([id, label, val, set]) => (
-                <label key={id} htmlFor={id} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10, color: 'var(--tx2)' }}>
-                  {label}
-                  <input
-                    id={id} type="number" inputMode="decimal" min={0} value={val}
-                    onChange={e => set(e.target.value)}
-                    style={{ minHeight: 40, padding: '0 10px', borderRadius: 8, border: '1px solid var(--b)', background: 'var(--ev)', color: 'var(--tx)', fontSize: 13 }}
-                  />
-                </label>
-              ))}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
-              <button
-                type="button" onClick={saveRates} disabled={ratesBusy}
-                style={{ minHeight: 40, padding: '0 16px', borderRadius: 9999, border: 'none', background: ACC, color: '#fff', fontSize: 12, fontWeight: 600, cursor: ratesBusy ? 'default' : 'pointer', opacity: ratesBusy ? 0.6 : 1 }}
-              >
-                {ratesBusy ? 'Saving…' : ratesSaved ? 'Update rates' : 'Save rates'}
-              </button>
-              {ratesMsg && <span role="status" style={{ fontSize: 11, color: 'var(--tx2)' }}>{ratesMsg}</span>}
-            </div>
-            <div style={{ fontSize: 10, color: 'var(--tx3)', marginTop: 8 }}>
-              A monthly bill is divided by 26 working days. If you fill both electricity boxes, the bill is used.
-            </div>
-          </>
-        )}
-      </div>
-
       {/* Real Operating Costs */}
       <div style={{ padding: 14, borderRadius: 12, border: `1px solid ${ACC_BORDER}`, background: ACC_BG, marginBottom: 16 }}>
         <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 8, color: ACC }}>Operating Costs (per {U.title})</div>
@@ -3345,7 +3210,7 @@ function CostingView({ intakes: intakesAll, outputs: outputsAll, wastages: wasta
               </div>
             ) : (
               !withMachines || electricityPerDayInput != null ? (
-              <div>{fmt(currencySymbol, electricityCostPerDay)}/working day × {fmtInt(laborDays)} day{laborDays === 1 ? '' : 's'} <span style={{ color: 'var(--tx3)' }}>(your saved rate — change it under Your cost rates)</span></div>
+              <div>{fmt(currencySymbol, electricityCostPerDay)}/working day × {fmtInt(laborDays)} day{laborDays === 1 ? '' : 's'} <span style={{ color: 'var(--tx3)' }}>(your saved rate — use Edit above)</span></div>
               ) : (
               <div>
                 {MACHINES.length} machines, {totalMachineKW.toFixed(1)} kW combined,{' '}
@@ -3489,6 +3354,15 @@ function CostingView({ intakes: intakesAll, outputs: outputsAll, wastages: wasta
             )}
           </div>
           )}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+          <button
+            type="button" onClick={saveRates} disabled={ratesBusy}
+            style={{ minHeight: 36, padding: '0 14px', borderRadius: 9999, border: 'none', background: ACC, color: '#fff', fontSize: 11, fontWeight: 600, cursor: ratesBusy ? 'default' : 'pointer', opacity: ratesBusy ? 0.6 : 1 }}
+          >
+            {ratesBusy ? 'Saving…' : 'Save as my rates'}
+          </button>
+          <span style={{ fontSize: 10, color: 'var(--tx3)' }}>{ratesMsg ?? 'Edits above are what-ifs until you save. Saved rates are what the CFO uses.'}</span>
         </div>
       </div>
 
