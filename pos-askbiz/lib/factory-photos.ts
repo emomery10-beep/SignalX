@@ -18,7 +18,7 @@ export const PHOTO_URL_TTL_SECONDS = 60 * 60 // 1 hour: enough for a screen, use
 const URL_CACHE_MS = 50 * 60 * 1000
 const URL_CACHE_MAX = 5000
 const urlCache = new Map<string, { url: string; exp: number }>()
-const cacheKey = (bucket: string, path: string) => `${bucket}/${path}`
+const cacheKey = (bucket: string, path: string) => [bucket, path].join("/")
 function cacheGet(bucket: string, path: string): string | null {
   const hit = urlCache.get(cacheKey(bucket, path))
   if (!hit) return null
