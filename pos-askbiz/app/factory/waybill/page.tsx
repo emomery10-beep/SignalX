@@ -524,7 +524,7 @@ export default function WaybillPage() {
           {/* Photo + on-time badge */}
           <div style={{ position: 'relative', marginBottom: 20 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={successWaybill.photo_url || ''} alt="waybill" style={{ width: '100%', height: 200, objectFit: 'cover', borderRadius: 16, border: `3px solid ${statusColor}50` }} />
+            <img loading="lazy" decoding="async" src={successWaybill.photo_url || ''} alt="waybill" style={{ width: '100%', height: 200, objectFit: 'cover', borderRadius: 16, border: `3px solid ${statusColor}50` }} />
             <div style={{ position: 'absolute', top: 12, right: 12, background: statusColor, borderRadius: 20, padding: '5px 12px', display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontSize: 14, fontWeight: 900, color: '#fff' }}>{statusIcon}</span>
               <span style={{ fontSize: 12, fontWeight: 700, color: '#fff' }}>{statusLabel}</span>
@@ -698,7 +698,7 @@ export default function WaybillPage() {
                   <div key={w.id} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(255,255,255,0.04)', border: `1px solid ${isOnTime === false ? 'rgba(239,68,68,0.2)' : 'var(--pos-border)'}`, borderRadius: 14, padding: '12px 14px' }}>
                     {w.photo_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={w.photo_url} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover', flexShrink: 0, border: `1.5px solid ${badgeColor}40` }} />
+                      <img loading="lazy" decoding="async" src={w.photo_url} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover', flexShrink: 0, border: `1.5px solid ${badgeColor}40` }} />
                     ) : (
                       <div style={{ width: 44, height: 44, borderRadius: 10, background: `rgba(249,115,22,0.1)`, border: `1.5px solid rgba(249,115,22,0.3)`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: tokens.warning }}>
                         <IconTruck size={18} />

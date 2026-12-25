@@ -298,7 +298,7 @@ export default function ApprovalsPage() {
                   {/* thumbnail */}
                   {c.photo_url && !brokenPhotos.has(c.id) ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={c.photo_url} alt="capture" onClick={() => setZoom(c.photo_url)} onError={() => setBrokenPhotos(prev => new Set(prev).add(c.id))} style={{ width: 96, height: 96, borderRadius: 10, objectFit: 'cover', border: `2px solid ${meta.color}55`, cursor: 'zoom-in', flexShrink: 0 }} />
+                    <img loading="lazy" decoding="async" src={c.photo_url} alt="capture" onClick={() => setZoom(c.photo_url)} onError={() => setBrokenPhotos(prev => new Set(prev).add(c.id))} style={{ width: 96, height: 96, borderRadius: 10, objectFit: 'cover', border: `2px solid ${meta.color}55`, cursor: 'zoom-in', flexShrink: 0 }} />
                   ) : (
                     <div title={c.photo_url && brokenPhotos.has(c.id) ? tc('factory_approvals.photo_unavailable') : undefined} style={{ width: 96, height: 96, borderRadius: 10, background: '#0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, flexShrink: 0 }}>{meta.icon}</div>
                   )}

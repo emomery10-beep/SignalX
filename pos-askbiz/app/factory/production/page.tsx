@@ -592,7 +592,7 @@ export default function ProductionLogPage() {
 
             {detail.photo_url && (
               /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={detail.photo_url} alt="capture" style={{ width: '100%', borderRadius: 12, marginBottom: 16, border: '1px solid #334155' }} />
+              <img loading="lazy" decoding="async" src={detail.photo_url} alt="capture" style={{ width: '100%', borderRadius: 12, marginBottom: 16, border: '1px solid #334155' }} />
             )}
 
             <div className="pos-reveal" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>

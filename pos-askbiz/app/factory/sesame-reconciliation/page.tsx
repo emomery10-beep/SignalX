@@ -53,8 +53,8 @@ export default function SesameReconciliationPage() {
   useEffect(() => {
     if (!authReady || !session) return
     load()
-    // Auto-refresh every 15 seconds
-    const interval = setInterval(() => load(), 15000)
+    // Auto-refresh every 30 seconds, only while the tab is visible
+    const interval = setInterval(() => { if (!document.hidden) load() }, 30000)
     return () => clearInterval(interval)
   }, [authReady, session])
 

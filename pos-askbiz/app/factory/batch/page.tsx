@@ -286,7 +286,7 @@ export default function BatchPage() {
                     {/* Latest photo */}
                     {latest?.photo_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={latest.photo_url} alt="" style={{ width: 48, height: 48, borderRadius: 10, objectFit: 'cover', flexShrink: 0, border: `1.5px solid ${latestColor}50` }} />
+                      <img loading="lazy" decoding="async" src={latest.photo_url} alt="" style={{ width: 48, height: 48, borderRadius: 10, objectFit: 'cover', flexShrink: 0, border: `1.5px solid ${latestColor}50` }} />
                     ) : (
                       <div style={{ width: 48, height: 48, borderRadius: 10, background: 'rgba(255,255,255,0.06)', border: '1.5px solid var(--pos-border)', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>📦</div>
                     )}
@@ -315,7 +315,7 @@ export default function BatchPage() {
                             <div style={{ width: 22, height: 22, borderRadius: '50%', overflow: 'hidden', border: `1.5px solid ${c}70`, flexShrink: 0 }}>
                               {ev.photo_url ? (
                                 // eslint-disable-next-line @next/next/no-img-element
-                                <img src={ev.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                <img loading="lazy" decoding="async" src={ev.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                               ) : (
                                 <div style={{ width: '100%', height: '100%', background: `${c}20` }} />
                               )}
@@ -526,7 +526,7 @@ export default function BatchPage() {
                     <div style={{ width: 52, height: 52, borderRadius: 12, overflow: 'hidden', border: `2px solid ${c}`, flexShrink: 0, boxShadow: idx === successBatch.events.length - 1 ? `0 0 16px ${c}60` : 'none' }}>
                       {ev.photo_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={ev.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <img loading="lazy" decoding="async" src={ev.photo_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : (
                         <div style={{ width: '100%', height: '100%', background: `${c}20`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>
                           {CHECKPOINTS.find(cp => cp.id === ev.checkpoint)?.icon}
