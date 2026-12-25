@@ -3,7 +3,7 @@
 // Switched from sitemap index (generateSitemaps) to flat file so Google
 // picks up every URL in a single fetch without needing to crawl sub-sitemaps
 
-export const revalidate = 0 // Always regenerate — never serve stale cached sitemap
+export const revalidate = 3600 // Hourly: regenerating per request re-read every article body from Supabase for each crawler hit
 
 import type { MetadataRoute } from "next";
 import { createClient } from '@supabase/supabase-js'
@@ -79,15 +79,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     )
     const { data } = await supabase
       .from('agent_content')
-      .select('content, created_at')
+      .select('slug:content->>slug, publishDate:content->>publishDate, created_at') // only the fields used — not the whole article body
       .eq('type', 'blog')
       .eq('status', 'published')
       .order('created_at', { ascending: false })
 
     dbPosts = (data || [])
       .map((row: any) => ({
-        slug: row.content?.slug as string,
-        publishDate: row.content?.publishDate || row.created_at?.slice(0, 10),
+        slug: row.slug as string,
+        publishDate: row.publishDate || row.created_at?.slice(0, 10),
       }))
       .filter(p => p.slug && !staticSlugs.has(p.slug))
   } catch {

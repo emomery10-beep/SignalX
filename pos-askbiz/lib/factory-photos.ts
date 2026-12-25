@@ -6,8 +6,8 @@
 // and every API response swaps it for a short-lived signed URL at read time. Old rows (plain URLs or
 // data: URLs) pass through untouched until scripts/factory-photos-migrate.mjs converts them.
 //
-// NOTE: identical copy lives in lib/factory-photos.ts (root app) — the two apps are deployed
-// separately. Change both together.
+// NOTE: a copy lives in lib/factory-photos.ts (root app) — the two apps are deployed separately. Change both
+// together. The only difference: thumbnail creation at upload (storeThumb, needs `sharp`) exists only here.
 
 export const PHOTO_REF_PREFIX = 'sb://'
 export const PHOTO_URL_TTL_SECONDS = 60 * 60 // 1 hour: enough for a screen, useless as a shared link
@@ -38,7 +38,19 @@ function splitRef(ref: string): { bucket: string; path: string } | null {
   return i > 0 && i < rest.length - 1 ? { bucket: rest.slice(0, i), path: rest.slice(i + 1) } : null
 }
 
+/** Small copy of a photo (~480px, ~25 KB vs ~160 KB), written next to the original at upload time. */
+export const thumbPath = (path: string) => path.replace(/\.jpg$/i, '_t.jpg')
+
 export interface StoredPhoto { ok: boolean; ref: string; error: string }
+
+/** Best effort: a missing/failed thumbnail must never fail the capture (readers fall back to the original). */
+async function storeThumb(service: any, bucket: string, path: string, original: Buffer) {
+  try {
+    const sharp = (await import('sharp')).default
+    const thumb = await sharp(original).rotate().resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 68 }).toBuffer()
+    await service.storage.from(bucket).upload(thumbPath(path), thumb, { contentType: 'image/jpeg', upsert: true })
+  } catch { /* ignore */ }
+}
 
 /**
  * Uploads a base64 / data-URL image into a PRIVATE bucket and returns its reference. A missing bucket is
@@ -58,6 +70,7 @@ export async function storeFactoryPhoto(service: any, bucket: string, ownerId: s
       ;({ error } = await put())
     }
     if (error) return { ok: false, ref: '', error: String(error.message || error) }
+    await storeThumb(service, bucket, path, buffer)
     return { ok: true, ref: `${PHOTO_REF_PREFIX}${bucket}/${path}`, error: '' }
   } catch (e: any) {
     return { ok: false, ref: '', error: String(e?.message || e) }
@@ -127,11 +140,15 @@ export async function signPayload<T>(service: any, payload: T): Promise<T> {
   collect(payload, 0)
   if (refs.size === 0) return payload
 
+  // Lists show small previews, so every ref is signed twice: the original, and its thumbnail (written at
+  // upload). A photo with no thumbnail yet (older rows, until scripts/factory-photos-thumbs.mjs runs) simply
+  // falls back to the original. The browser then downloads ~25 KB per preview instead of ~160 KB; the
+  // original stays available next to it as `<key>_full` for zoom/detail views.
   const byBucket = new Map<string, string[]>()
   for (const r of refs) {
     const p = splitRef(r)
     if (!p) continue
-    byBucket.set(p.bucket, [...(byBucket.get(p.bucket) || []), p.path])
+    byBucket.set(p.bucket, [...(byBucket.get(p.bucket) || []), p.path, thumbPath(p.path)])
   }
   const signed = new Map<string, string>()
   await Promise.all([...byBucket].map(async ([bucket, paths]) => {
@@ -145,12 +162,27 @@ export async function signPayload<T>(service: any, payload: T): Promise<T> {
     const { data } = await service.storage.from(bucket).createSignedUrls(list, PHOTO_URL_TTL_SECONDS)
     for (const d of data || []) if (d?.signedUrl && d.path) { signed.set(`${PHOTO_REF_PREFIX}${bucket}/${d.path}`, d.signedUrl); cacheSet(bucket, d.path, d.signedUrl) }
   }))
+  const urls = (ref: string) => {
+    const p = splitRef(ref)
+    if (!p) return { full: null as string | null, thumb: null as string | null }
+    return {
+      full: signed.get(ref) ?? null,
+      thumb: signed.get(`${PHOTO_REF_PREFIX}${p.bucket}/${thumbPath(p.path)}`) ?? null,
+    }
+  }
   const swap = (v: any, depth: number): any => {
-    if (isPhotoRef(v)) return signed.get(v) ?? null
+    if (isPhotoRef(v)) { const u = urls(v); return u.thumb ?? u.full }
     if (depth > 6 || v === null || typeof v !== 'object') return v
     if (Array.isArray(v)) return v.map(x => swap(x, depth + 1))
     const out: Record<string, any> = {}
-    for (const k of Object.keys(v)) out[k] = swap(v[k], depth + 1)
+    for (const k of Object.keys(v)) {
+      const x = v[k]
+      if (isPhotoRef(x)) {
+        const u = urls(x)
+        out[k] = u.thumb ?? u.full
+        out[`${k}_full`] = u.full
+      } else out[k] = swap(x, depth + 1)
+    }
     return out
   }
   return swap(payload, 0)
