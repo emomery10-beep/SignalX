@@ -9,6 +9,13 @@
       "autoPort": false
     },
     {
+      "name": "next-prod-verify",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "start", "--", "-p", "3060"],
+      "port": 3060,
+      "autoPort": false
+    },
+    {
       "name": "pos-dev",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "pos-askbiz", "run", "dev"],

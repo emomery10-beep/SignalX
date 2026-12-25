@@ -5,6 +5,7 @@ import {
   computeFactoryStock, computeGenericStock, canonProductKey, KIND_NAME, FACTORY_COUNT_REASON, type StockKind,
 } from '@/lib/factory-stock'
 import { loadCycleUnitCost } from '@/lib/factory-unit-cost'
+import { ensureFactoryLocation } from '@/lib/ensure-factory-location'
 
 const json = (data: any, status = 200) => NextResponse.json(data, { status })
 
@@ -27,7 +28,9 @@ export async function POST(req: NextRequest) {
 
     const service = createServiceClient()
     // A count belongs to one factory: owner passes ?location_id=, staff use their own branch.
-    const locationId = auth.locationId || null
+    // No factory picked and the owner has exactly one: the count belongs to it. Saved with no location it was invisible to
+    // every screen that reads this factory's stock (they filter counts by location), so the physical count was ignored.
+    const locationId = auth.locationId || (await ensureFactoryLocation(service, auth.ownerId)) || null
     let capQuery = service
       .from('pos_factory_captures')
       .select('type, product_name, quantity, param_label, param_value, dispatch_price, created_at')

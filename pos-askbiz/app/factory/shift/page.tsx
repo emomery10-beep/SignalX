@@ -299,7 +299,7 @@ export default function ShiftPage() {
             <div style={{ display: 'flex', gap: 0 }}>
               {activeShift.start_photo_url && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={activeShift.start_photo_url} alt="" style={{ width: 80, height: 80, objectFit: 'cover', flexShrink: 0 }} />
+                <img loading="lazy" decoding="async" src={activeShift.start_photo_url} alt="" style={{ width: 80, height: 80, objectFit: 'cover', flexShrink: 0 }} />
               )}
               <div style={{ flex: 1, padding: '14px 16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
@@ -397,11 +397,11 @@ export default function ShiftPage() {
                   <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
                     {s.start_photo_url && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={s.start_photo_url} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover', border: '1.5px solid var(--pos-border)' }} />
+                      <img loading="lazy" decoding="async" src={s.start_photo_url} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover', border: '1.5px solid var(--pos-border)' }} />
                     )}
                     {s.end_photo_url && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={s.end_photo_url} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover', border: `1.5px solid ${color}60` }} />
+                      <img loading="lazy" decoding="async" src={s.end_photo_url} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover', border: `1.5px solid ${color}60` }} />
                     )}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -610,7 +610,7 @@ export default function ShiftPage() {
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 24 }}>
           {completedShift.start_photo_url && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={completedShift.start_photo_url} alt={tc('factory_shift.alt_start')} style={{ width: 90, height: 90, borderRadius: 14, objectFit: 'cover', border: '2px solid rgba(255,255,255,0.2)', opacity: 0.7 }} />
+            <img loading="lazy" decoding="async" src={completedShift.start_photo_url} alt={tc('factory_shift.alt_start')} style={{ width: 90, height: 90, borderRadius: 14, objectFit: 'cover', border: '2px solid rgba(255,255,255,0.2)', opacity: 0.7 }} />
           )}
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
             <div style={{ width: 28, height: 2, background: 'rgba(255,255,255,0.2)' }} />
@@ -618,7 +618,7 @@ export default function ShiftPage() {
           </div>
           {completedShift.end_photo_url && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={completedShift.end_photo_url} alt={tc('factory_shift.alt_end')} style={{ width: 90, height: 90, borderRadius: 14, objectFit: 'cover', border: `2px solid ${resultColor}`, boxShadow: `0 0 24px ${resultColor}40` }} />
+            <img loading="lazy" decoding="async" src={completedShift.end_photo_url} alt={tc('factory_shift.alt_end')} style={{ width: 90, height: 90, borderRadius: 14, objectFit: 'cover', border: `2px solid ${resultColor}`, boxShadow: `0 0 24px ${resultColor}40` }} />
           )}
         </div>
 

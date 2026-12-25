@@ -24,7 +24,7 @@ interface Overview {
   pricesHidden: boolean
   raw: { arrived: number; used: number; remaining: number; ratePerUnit: number; cost: number; unit: string; names: string[] }
   output: { main: number; mainUnit: string; mainLabel: string | null; byproduct: number; byproductUnit: string; yield: number | null }
-  units: { produced: number; dispatched: number; inStock: number; unitCost: number }
+  units: { produced: number; dispatched: number; inStock: number; unitCost: number; counted?: { qty: number; at: string; packedSince: number; dispatchedSince: number } | null }
   value: { raw: number; finished: number; byproduct: number; total: number }
   money: { revenue: number; cogs: number; margin: number; soldUnits: number; byproductSoldCost: number }
   products: { name: string; unit?: string | null; onHand: number; in: number; out: number; lastDispatchPrice: number; role?: string }[]
@@ -151,6 +151,7 @@ export default function FactoryProductionOverviewPage() {
   const rawName = data.raw.names.length === 1 ? data.raw.names[0] : data.rawLabel.replace(/\s*\(Material\)\s*$/i, '')
   const { units, value, money: m, output, raw } = data
   const hasAnything = raw.arrived > 0 || raw.used > 0 || output.main > 0 || units.produced > 0 || data.products.length > 0
+  const counted = units.counted || null
   const balanced = Math.abs(units.produced - (units.dispatched + units.inStock)) < 0.01
   const unitWord = (v: number) => (v === 1 ? data.unitNoun : data.unitPlural)
   const yieldInRange = output.yield != null && data.yieldMin != null && data.yieldMax != null && output.yield >= data.yieldMin && output.yield <= data.yieldMax
@@ -252,11 +253,18 @@ export default function FactoryProductionOverviewPage() {
               <Stat label="Dispatched" value={`${qty(units.dispatched)} ${unitWord(units.dispatched)}`} color={AMBER} />
               <Stat label="In stock" value={`${qty(units.inStock)} ${unitWord(units.inStock)}`} sub="Ready to sell" color={BLUE} />
             </div>
-            <div role="status" style={{ marginTop: 12, padding: '8px 12px', background: balanced ? '#22c55e1a' : '#ef44441a', borderRadius: 6, fontSize: 12, color: balanced ? GREEN : RED }}>
-              {balanced
-                ? `✓ Balanced: ${qty(units.produced)} produced = ${qty(units.dispatched)} dispatched + ${qty(units.inStock)} in stock`
-                : `✕ Mismatch: ${qty(units.produced)} produced ≠ ${qty(units.dispatched)} + ${qty(units.inStock)}`}
-            </div>
+            {counted ? (
+              <div role="status" style={{ marginTop: 12, padding: '8px 12px', background: '#60a5fa1a', borderRadius: 6, fontSize: 12, color: BLUE, lineHeight: 1.5 }}>
+                In stock follows your physical count: {qty(counted.qty)} counted on {counted.at.slice(0, 10)} + {qty(counted.packedSince)} packed since − {qty(counted.dispatchedSince)} dispatched since = {qty(units.inStock)}.
+                {!balanced && <> Records alone (produced − dispatched) would say {qty(Math.max(0, units.produced - units.dispatched))}; the difference is stock the count found that was never logged.</>}
+              </div>
+            ) : (
+              <div role="status" style={{ marginTop: 12, padding: '8px 12px', background: balanced ? '#22c55e1a' : '#ef44441a', borderRadius: 6, fontSize: 12, color: balanced ? GREEN : RED }}>
+                {balanced
+                  ? `✓ Balanced: ${qty(units.produced)} produced = ${qty(units.dispatched)} dispatched + ${qty(units.inStock)} in stock`
+                  : `✕ Mismatch: ${qty(units.produced)} produced ≠ ${qty(units.dispatched)} + ${qty(units.inStock)}`}
+              </div>
+            )}
           </Section>
         )}
 

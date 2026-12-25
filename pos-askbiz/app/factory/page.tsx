@@ -361,8 +361,13 @@ export default function FactoryHub() {
     loadWaybills()
     loadHolds()
     loadRawStock()
-    const interval = setInterval(() => { loadCaptures(true); loadDowntime(); loadQuality(); loadBatches(); loadShift(); loadWaybills(); loadHolds(); loadRawStock() }, 30_000)
-    return () => clearInterval(interval)
+    // Refresh only while the tab is visible (a tablet left open in the background used to re-pull
+    // everything, photos included, every 30s all day), and catch up the moment it becomes visible again.
+    const refresh = () => { loadCaptures(true); loadDowntime(); loadQuality(); loadBatches(); loadShift(); loadWaybills(); loadHolds(); loadRawStock() }
+    const interval = setInterval(() => { if (!document.hidden) refresh() }, 60_000)
+    const onVisible = () => { if (!document.hidden) refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onVisible) }
   }, [authReady, session, loadCaptures, loadDowntime, loadQuality, loadBatches, loadShift, loadWaybills, loadHolds, loadRawStock])
 
   // Separate effect/interval keyed on viewDate: switching day re-fetches
@@ -370,7 +375,7 @@ export default function FactoryHub() {
   useEffect(() => {
     if (!authReady || !session) return
     loadDayCaptures(viewDate)
-    const interval = setInterval(() => loadDayCaptures(viewDate, true), 30_000)
+    const interval = setInterval(() => { if (!document.hidden) loadDayCaptures(viewDate, true) }, 60_000)
     return () => clearInterval(interval)
   }, [authReady, session, viewDate, loadDayCaptures])
 
@@ -896,7 +901,7 @@ export default function FactoryHub() {
                     {/* Photo thumb or color dot */}
                     {c.photo_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.photo_url} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover', flexShrink: 0, border: `1.5px solid ${m.color}40` }} />
+                      <img loading="lazy" decoding="async" src={c.photo_url} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover', flexShrink: 0, border: `1.5px solid ${m.color}40` }} />
                     ) : (
                       <div style={{ width: 44, height: 44, borderRadius: 10, background: m.bg, border: `1.5px solid ${m.color}40`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <div style={{ width: 10, height: 10, borderRadius: '50%', background: m.color }} />

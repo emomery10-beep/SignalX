@@ -12,6 +12,24 @@
 export const PHOTO_REF_PREFIX = 'sb://'
 export const PHOTO_URL_TTL_SECONDS = 60 * 60 // 1 hour: enough for a screen, useless as a shared link
 
+// Signed URLs are cached per server instance for ~50 min (< the 1h TTL) so repeated list calls hand the
+// browser the SAME url. A new url each call made the browser re-download every photo on every 30s poll
+// (the main source of Supabase storage egress); a stable url lets the browser's HTTP cache serve it.
+const URL_CACHE_MS = 50 * 60 * 1000
+const URL_CACHE_MAX = 5000
+const urlCache = new Map<string, { url: string; exp: number }>()
+const cacheKey = (bucket: string, path: string) => [bucket, path].join("/")
+function cacheGet(bucket: string, path: string): string | null {
+  const hit = urlCache.get(cacheKey(bucket, path))
+  if (!hit) return null
+  if (hit.exp < Date.now()) { urlCache.delete(cacheKey(bucket, path)); return null }
+  return hit.url
+}
+function cacheSet(bucket: string, path: string, url: string) {
+  if (urlCache.size >= URL_CACHE_MAX) urlCache.delete(urlCache.keys().next().value as string)
+  urlCache.set(cacheKey(bucket, path), { url, exp: Date.now() + URL_CACHE_MS })
+}
+
 export const isPhotoRef = (v: unknown): v is string => typeof v === 'string' && v.startsWith(PHOTO_REF_PREFIX)
 
 function splitRef(ref: string): { bucket: string; path: string } | null {
@@ -52,8 +70,12 @@ export async function signPhotoRef(service: any, value: string | null | undefine
   if (!isPhotoRef(value)) return value
   const parts = splitRef(value)
   if (!parts) return null
+  const cached = cacheGet(parts.bucket, parts.path)
+  if (cached) return cached
   const { data, error } = await service.storage.from(parts.bucket).createSignedUrl(parts.path, PHOTO_URL_TTL_SECONDS)
-  return error || !data?.signedUrl ? null : data.signedUrl
+  if (error || !data?.signedUrl) return null
+  cacheSet(parts.bucket, parts.path, data.signedUrl)
+  return data.signedUrl
 }
 
 /** Signs the named photo fields on a row or list of rows (one batched call per bucket). Returns new objects. */
@@ -69,9 +91,15 @@ export async function signPhotoFields<T extends Record<string, any>>(service: an
   }
   const signed = new Map<string, string>() // ref → url
   await Promise.all([...byBucket].map(async ([bucket, paths]) => {
-    const list = [...paths]
+    const list: string[] = []
+    for (const p of paths) {
+      const hit = cacheGet(bucket, p)
+      if (hit) signed.set(`${PHOTO_REF_PREFIX}${bucket}/${p}`, hit)
+      else list.push(p)
+    }
+    if (!list.length) return
     const { data } = await service.storage.from(bucket).createSignedUrls(list, PHOTO_URL_TTL_SECONDS)
-    for (const d of data || []) if (d?.signedUrl && d.path) signed.set(`${PHOTO_REF_PREFIX}${bucket}/${d.path}`, d.signedUrl)
+    for (const d of data || []) if (d?.signedUrl && d.path) { signed.set(`${PHOTO_REF_PREFIX}${bucket}/${d.path}`, d.signedUrl); cacheSet(bucket, d.path, d.signedUrl) }
   }))
   return rows.map(r => {
     const copy: Record<string, any> = { ...r }
@@ -107,8 +135,15 @@ export async function signPayload<T>(service: any, payload: T): Promise<T> {
   }
   const signed = new Map<string, string>()
   await Promise.all([...byBucket].map(async ([bucket, paths]) => {
-    const { data } = await service.storage.from(bucket).createSignedUrls(paths, PHOTO_URL_TTL_SECONDS)
-    for (const d of data || []) if (d?.signedUrl && d.path) signed.set(`${PHOTO_REF_PREFIX}${bucket}/${d.path}`, d.signedUrl)
+    const list: string[] = []
+    for (const p of paths) {
+      const hit = cacheGet(bucket, p)
+      if (hit) signed.set(`${PHOTO_REF_PREFIX}${bucket}/${p}`, hit)
+      else list.push(p)
+    }
+    if (!list.length) return
+    const { data } = await service.storage.from(bucket).createSignedUrls(list, PHOTO_URL_TTL_SECONDS)
+    for (const d of data || []) if (d?.signedUrl && d.path) { signed.set(`${PHOTO_REF_PREFIX}${bucket}/${d.path}`, d.signedUrl); cacheSet(bucket, d.path, d.signedUrl) }
   }))
   const swap = (v: any, depth: number): any => {
     if (isPhotoRef(v)) return signed.get(v) ?? null

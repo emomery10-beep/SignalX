@@ -4,10 +4,10 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { resolvePosAuth } from '@/lib/pos-auth'
 import { hasPermission } from '@/lib/pos-permissions'
 import {
-  computeFactoryStock, computeGenericStock, isWaste, FACTORY_COUNT_REASON,
+  computeFactoryStock, computeGenericStock, isWaste, FACTORY_COUNT_REASON, KIND_NAME,
 } from '@/lib/factory-stock'
 import { loadCycleUnitCost, stockRoleOf } from '@/lib/factory-unit-cost'
-import { normalizeCaptureUnits } from '@/lib/factory-units'
+import { normalizeCaptureUnits, foldLooseCans } from '@/lib/factory-units'
 
 const json = (data: any, status = 200) => NextResponse.json(data, { status })
 
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
       return q.order('created_at', { ascending: true }).order('id').range(a, b)
     })
     // One unit for every quantity: g/tonnes/litres of oil become kg, counts are left out and reported (lib/factory-units).
-    const units = normalizeCaptureUnits((rawCaptures || []) as any[], 'sesame_oil')
+    const units = normalizeCaptureUnits(foldLooseCans((rawCaptures || []) as any[], KIND_NAME.cans), 'sesame_oil')
     const allCaptures = units.captures
 
     const captures = ((allCaptures || []) as any[]).filter((c: any) => {

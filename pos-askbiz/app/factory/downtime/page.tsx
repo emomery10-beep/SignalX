@@ -301,7 +301,7 @@ export default function DowntimePage() {
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
                       {ev.start_photo_url && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={ev.start_photo_url} alt="" style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover', flexShrink: 0, border: '1.5px solid rgba(239,68,68,0.4)' }} />
+                        <img loading="lazy" decoding="async" src={ev.start_photo_url} alt="" style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover', flexShrink: 0, border: '1.5px solid rgba(239,68,68,0.4)' }} />
                       )}
                       <div style={{ flex: 1 }}>
                         <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--pos-ink)' }}>{ev.machine_name}</div>
