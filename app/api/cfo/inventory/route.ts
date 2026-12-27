@@ -22,8 +22,11 @@ export async function GET(req: NextRequest) {
 
   const { currencySymbol: sym } = await getUserLocale(supabase, ownerId, isOwner ? ((user.user_metadata as { phone?: string } | undefined)?.phone || user.phone) : undefined)
 
+  const since30 = new Date(Date.now() - 30 * 86400000)
+  const since30Date = since30.toISOString().slice(0, 10)
+
   // Fetch from both sources in parallel
-  const [{ data: posProducts }, { data: unifiedProducts }] = await Promise.all([
+  const [{ data: posProducts }, { data: unifiedProducts }, { data: posSales30 }] = await Promise.all([
     // POS inventory (the actual table is called 'inventory', not 'pos_products')
     supabase
       .from('inventory')
@@ -36,11 +39,25 @@ export async function GET(req: NextRequest) {
     // We group by product_name to get aggregate data
     supabase
       .from('unified_data')
-      .select('product_name, category, source_type, sku, selling_price, cost_price, units_sold, stock_level, stock_movement, low_stock_flag')
+      .select('product_name, category, source_type, sku, selling_price, cost_price, units_sold, stock_level, stock_movement, low_stock_flag, record_date, channel')
       .eq('user_id', ownerId)
       .order('record_date', { ascending: false })
       .limit(5000),
+
+    // Real POS sales, last 30 days, per inventory item (the dashboard labels this "sold/mo").
+    supabase
+      .from('pos_items')
+      .select('inventory_id, qty, refunded, pos_transactions!inner(owner_id, created_at, status)')
+      .eq('pos_transactions.owner_id', ownerId)
+      .gte('pos_transactions.created_at', since30.toISOString())
+      .limit(10000),
   ])
+
+  const posSoldById = new Map<string, number>()
+  for (const it of (posSales30 || []) as any[]) {
+    if (!it.inventory_id || it.refunded) continue
+    posSoldById.set(it.inventory_id, (posSoldById.get(it.inventory_id) || 0) + (Number(it.qty) || 0))
+  }
 
   // --- Process POS products ---
   interface ProductItem {
@@ -89,7 +106,7 @@ export async function GET(req: NextRequest) {
       value_at_cost: cost * qty,
       value_at_retail: price * qty,
       status,
-      units_sold: 0,
+      units_sold: posSoldById.get(p.id) || 0,
       sku: p.sku || '',
     }
     products.push(item)
@@ -115,6 +132,11 @@ export async function GET(req: NextRequest) {
   for (const r of unifiedProducts || []) {
     const name = r.product_name || 'Unknown'
     const source = r.source_type || 'unknown'
+    // POS sales already reach us via pos_items above (real stock + cost from `inventory`).
+    // These unified_data rows are old per-sale snapshots: stock_level is the stock at the
+    // time of that sale and cost_price is the LINE cost (unit cost x qty). Listing them as
+    // products showed stale stock and inflated "tied up" value.
+    if (source.startsWith('askbiz_pos') || r.channel === 'pos' || !r.product_name) continue
     const key = `${source}:${name.toLowerCase()}`
 
     if (!ecomMap.has(key)) {
@@ -137,7 +159,7 @@ export async function GET(req: NextRequest) {
     const item = ecomMap.get(key)!
     item.totalRevenue += (r.selling_price || 0) * (r.units_sold || 0)
     item.totalCost += (r.cost_price || 0) * (r.units_sold || 0)
-    item.totalUnits += r.units_sold || 0
+    if (r.record_date && String(r.record_date) >= since30Date) item.totalUnits += r.units_sold || 0
     // First row is most recent (ordered desc) — only set price/stock from first row
     if (item.rowCount === 0) {
       item.latestPrice = r.selling_price || 0
