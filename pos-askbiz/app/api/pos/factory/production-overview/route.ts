@@ -4,7 +4,8 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { resolvePosAuth } from '@/lib/pos-auth'
 import { hasPermission } from '@/lib/pos-permissions'
 import { computeGenericStock } from '@/lib/factory-stock'
-import { loadCycleUnitCost } from '@/lib/factory-unit-cost'
+import { loadCycleUnitCost, loadPackFormats, packUnitCost } from '@/lib/factory-unit-cost'
+import { nonDefaultFormatOf, matchPackName, isMultipack } from '@/lib/factory-pack-formats'
 import { getCostingProfile, isByproductName, isPackagedName, unitNaming } from '@/lib/factory-costing-profiles'
 import { getFactoryTypeTemplate } from '@/lib/factory-templates'
 import { normalizeCaptureUnits } from '@/lib/factory-units'
@@ -136,9 +137,36 @@ export async function GET(req: NextRequest) {
       return s + price * n(c.quantity)
     }, 0)
     const byproductSoldCost = Math.round(byproductSold * byproductCostPerKg)
-    const cogs = feedCost + unitsDispatched * unitCost + byproductSoldCost
+    // Finished packs by size: a 500 ml bottle is not worth a 20 L can. The factory's main size (and any pack that is not
+    // a listed size) stays one group at the per-can cost, so a factory with one size gets exactly the figures it had.
+    const formats = await loadPackFormats(service, auth.locationId, cycleCost?.factoryType || null)
+    const groups = new Map<string, { produced: number; dispatched: number; cost: number }>()
+    const grp = (c: any) => {
+      const key = nonDefaultFormatOf(formats, nm(c))?.key || 'base'
+      let g = groups.get(key)
+      if (!g) { g = { produced: 0, dispatched: 0, cost: key === 'base' ? unitCost : packUnitCost(cycleCost, formats, nm(c)) }; groups.set(key, g) }
+      return g
+    }
+    const fById = new Map(formats.map(f => [f.id, f]))
+    for (const c of caps) {
+      if (isByp(c)) continue
+      const q = n(c.quantity)
+      if (c.type === 'packaging' || (countKind && c.type === 'output')) {
+        grp(c).produced += q
+        // Packing a carton uses up the bottles inside it (they were counted when they were packed).
+        const carton = c.type === 'packaging' ? matchPackName(formats, nm(c)) : null
+        if (carton && isMultipack(carton)) {
+          const inner = fById.get(carton.contains_format_id as string)
+          if (inner) grp({ product_name: inner.name }).dispatched += q * Number(carton.contains_qty)
+        }
+      }
+      else if (c.type === 'dispatch' && (countKind ? !rawDispatchNames.has(nm(c).toLowerCase()) : (isPack(c) || (formats.length > 0 && matchPackName(formats, nm(c)) !== null)))) grp(c).dispatched += q
+    }
+    let packsDispatchedCost = 0, packsInStockValue = 0
+    for (const g of groups.values()) { packsDispatchedCost += g.dispatched * g.cost; packsInStockValue += Math.max(0, g.produced - g.dispatched) * g.cost }
+    const cogs = feedCost + packsDispatchedCost + byproductSoldCost
     const rawValue = rawRemaining * rawRate
-    const finishedValue = unitsInStock * unitCost
+    const finishedValue = packsInStockValue
     const byproductValue = byproductOnHand * byproductCostPerKg
 
     // Product table: the stock ledger per product, exactly as recorded, with a role so it reads sensibly.
@@ -146,10 +174,10 @@ export async function GET(req: NextRequest) {
       const k = name.trim().toLowerCase()
       if (rawNames.has(k)) return 'raw'
       if (isByproductName(P, name) && (!countKind || caps.some(c => nm(c).toLowerCase() === k && c.type === 'wastage'))) return 'byproduct'
-      if (isPackagedName(P, name) || countKind) return 'finished'
+      if (isPackagedName(P, name) || countKind || (formats.length > 0 && matchPackName(formats, name))) return 'finished'
       return 'bulk'
     }
-    const rows = computeGenericStock(caps).map(r => ({ ...r, role: roleOf(r.name) }))
+    const rows = computeGenericStock(caps, [], formats).map(r => ({ ...r, role: roleOf(r.name) }))
 
     return json({
       ...base,

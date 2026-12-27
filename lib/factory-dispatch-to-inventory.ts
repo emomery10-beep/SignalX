@@ -15,7 +15,8 @@
 import { fetchAllRows } from './fetch-all-rows'
 import { createServiceClient } from '@/lib/supabase/server'
 import { computeFactoryStock, computeGenericStock, FACTORY_COUNT_REASON, isCan, isWaste } from '@/lib/factory-stock'
-import { loadCycleUnitCost } from '@/lib/factory-unit-cost'
+import { loadCycleUnitCost, loadPackFormats, packUnitCost, stockRoleOf } from '@/lib/factory-unit-cost'
+import { nonDefaultFormatOf } from '@/lib/factory-pack-formats'
 
 export interface DispatchSyncResult {
   success: boolean
@@ -68,10 +69,20 @@ export async function syncFactoryStockToInventory(ownerId: string, locationId: s
     const JERRYCAN_PRODUCTION_COST = cycleCost?.unitCost ?? 0
     const WASTE_COST_PER_KG = cycleCost?.wasteCostPerKg ?? 0
 
-    const targets = [
+    const targets: { name: string; qty: number; unit: string; cost: number; sale: number; has: boolean }[] = [
       { name: CAN_NAME, qty: stock.cans, unit: 'item', cost: JERRYCAN_PRODUCTION_COST, sale: lastPrice(isCan), has: stock.cansProduced + stock.cansDispatched > 0 },
       { name: WASTE_NAME, qty: stock.wasteKg, unit: 'kg', cost: WASTE_COST_PER_KG, sale: lastPrice(isWaste), has: stock.wasteProduced + stock.wasteDispatched > 0 },
     ]
+
+    // Every other pack size the press fills (500 ml bottles …): its own inventory row with its own balance and cost.
+    // Only where the factory has can activity on the sesame ledger, so no other factory's rows change.
+    if (targets[0].has) {
+      const formats = await loadPackFormats(service, locationId, cycleCost?.factoryType || null)
+      for (const r of computeGenericStock(captures, (counts || []) as any[], formats)) {
+        if (stockRoleOf(cycleCost?.factoryType, r.name, formats) !== 'finished' || !nonDefaultFormatOf(formats, r.name)) continue
+        targets.push({ name: r.name, qty: r.onHand, unit: 'item', cost: Math.round(packUnitCost(cycleCost, formats, r.name) * 100) / 100, sale: r.lastDispatchPrice, has: r.parts.produced + r.parts.dispatched > 0 })
+      }
+    }
 
     // Keep the shop's 20L can cost equal to this factory's live cost per can. POS sales copy inventory.cost_price
     // onto each line, so new sales report the real cost instead of a typed-in guess. Only for a factory that

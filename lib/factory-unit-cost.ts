@@ -24,6 +24,7 @@ import { normalizeCaptureUnits } from './factory-units'
 import { canonProductKey, guessRawPricePerKg, coconutChain, copraCostPerKg, FACTORY_COUNT_REASON, type StockCount } from './factory-stock'
 import { factoryCostDefaultsFor } from '@/lib/factory-cost-defaults'
 import { dayOfInZone, factoryTimeZone, DEFAULT_FACTORY_TZ } from '@/lib/factory-time'
+import { matchFormat, matchPackName, isMultipack, formatUnitCost, contentInBulkBasis, costBasisFor, seedFormatsFor, sizeLabel, type PackFormatRow } from './factory-pack-formats'
 
 export const DEFAULT_CYCLE_DAYS = 28
 export const MAX_CYCLE_DAYS = 366
@@ -87,8 +88,41 @@ export interface CycleUnitCost {
   /** Cost per kg of each raw material (canonical lower-case product key): its own purchase price, else a known guess, else the overall average. */
   rawPrices?: Record<string, number>
   wasteCostPerKg: number   // what a kg of by-product is worth (its real sale price; 0 if it never sold)
+  /** Cost of ONE of each pack format the factory has switched on (key = format key). Absent when no formats are known or nothing was costed. */
+  formatCosts?: FormatCostLine[]
+  /** What the format costs are measured in: per kg of oil, per litre of liquid, per piece. */
+  costBasis?: 'kg' | 'L' | 'pcs'
+  /** Cost of one kg / L / piece of finished product (after the cake credit, and before it). */
+  costPerBase?: number
+  costPerBaseBeforeCake?: number
   complete: boolean
   missing: string[]
+}
+
+/**
+ * What ONE pack of this product costs: its own split if the factory prices products separately, else its pack
+ * format's cost (size-aware), else the single per-can cost. `beforeCake` = the figure the CFO uses.
+ */
+export function packUnitCost(cc: CycleUnitCost | null | undefined, formats: PackFormatRow[], productName: string | null | undefined, beforeCake = false): number {
+  if (!cc) return 0
+  const key = (productName || '').trim().toLowerCase()
+  if (cc.perProduct?.[key] != null) return cc.perProduct[key]
+  if (cc.formatCosts?.length) {
+    const m = matchFormat(formats.filter(f => !f.superseded_at), productName)
+    const line = m ? cc.formatCosts.find(l => l.key === m.format.key) : undefined
+    if (line) return beforeCake ? line.unitCostBeforeCake : line.unitCost
+  }
+  return beforeCake ? cc.unitCostBeforeCake : cc.unitCost
+}
+
+/** The cost of one pack of a format: what is inside it (at the factory's cost per kg/L) plus its packaging materials. */
+export interface FormatCostLine {
+  key: string; name: string; size: string | null; isDefault: boolean
+  /** Per pack, after the cake credit (what Costing and Inventory show). */
+  unitCost: number
+  /** Per pack, before the cake credit (what the CFO uses). */
+  unitCostBeforeCake: number
+  content: number; materials: number
 }
 
 const num = (v: unknown) => Number(v) || 0
@@ -148,14 +182,43 @@ export function computeCycleUnitCost(
   tz: string = DEFAULT_FACTORY_TZ,
   currency?: string | null,
   counts: StockCount[] = [],
+  // The factory's current pack formats (empty = every pack counts as one default unit, as before).
+  formats: PackFormatRow[] = [],
 ): CycleUnitCost {
   const type = effectiveType(factoryType, captures)
   const P = getCostingProfile(type)
+  // ── Pack formats. The reference unit stays what it always was (a 20 L can for oil, the profile's default bottle
+  // for water), so `unitCost` keeps its meaning and the default pack reproduces today's numbers. Other sizes are
+  // priced from the cost per kg/L of finished product, and when units have to be COUNTED (no oil pressed logged)
+  // a pack counts by what is in it, so 4 bottles of 250 ml are one litre, not four cans.
+  const costBasis = costBasisFor(type)
+  const refBase = P.kind === 'oil' && P.defaultUnitLitres ? oilKgPerUnit(P.defaultUnitLitres) : P.kind === 'liquid' ? (P.defaultUnitLitres || 0) : 1
+  const liveFormats = formats.filter(f => !f.superseded_at)
+  const fById = new Map(liveFormats.map(f => [f.id, f]))
+  const leafFormats = liveFormats.filter(f => f.content_qty != null)
+  // `packing` = a packaging capture. A carton packed is bottles ALREADY counted when they were packed, so packing one adds
+  // no new product (weight 0); dispatching one ships everything inside it (its full content).
+  const weightOf = (n: string, packing = false): number => {
+    if (P.kind === 'count' || !(refBase > 0) || liveFormats.length === 0) return 1
+    const named = matchPackName(liveFormats, n)
+    if (named && isMultipack(named)) {
+      if (packing) return 0
+      const cbm = contentInBulkBasis(named, fById, costBasis)
+      return cbm && cbm > 0 ? cbm / refBase : 1
+    }
+    if (leafFormats.length === 0) return 1
+    const m = matchFormat(leafFormats, n)
+    const cb = m ? contentInBulkBasis(m.format, fById, costBasis) : null
+    if (!cb || !(cb > 0)) return 1
+    const w = cb / refBase
+    return Math.abs(w - 1) < 0.005 ? 1 : w
+  }
   const dayOfCap = (c: UnitCostCapture) => (c.created_at ? dayOfInZone(new Date(c.created_at).getTime(), tz) : '')
   const name = (c: UnitCostCapture) => (c.product_name || '').trim()
   const isRaw = (c: UnitCostCapture) => isRawIntakeName(P, name(c))
   const isBy = (c: UnitCostCapture) => isByproductName(P, name(c))
-  const isUnit = (c: UnitCostCapture) => (isPackagedName(P, name(c)) && !isBy(c)) || (c.type === 'packaging' && !isBy(c))
+  // A carton / multi-pack is a finished pack whatever the factory called it.
+  const isUnit = (c: UnitCostCapture) => (isPackagedName(P, name(c)) && !isBy(c)) || (c.type === 'packaging' && !isBy(c)) || (!isBy(c) && formats.length > 0 && matchPackName(formats, name(c)) !== null)
 
   // Purchase price per kg of each raw product (quantity-weighted over ALL history) and overall.
   const byName = new Map<string, { cost: number; kg: number }>()
@@ -239,8 +302,8 @@ export function computeCycleUnitCost(
       if ((c.type === 'intake_feed' || legacyFeed) && isRaw(c)) { fedKg += q; material += q * priceOf(c) }
       if (isUnit(c)) {
         const pk = name(c).toLowerCase()
-        if (c.type === 'packaging' || c.type === 'output') { canPackOut += q; madeBy.set(pk, (madeBy.get(pk) || 0) + q) }
-        else if (c.type === 'dispatch') { canDispatched += q; dispatchedBy.set(pk, (dispatchedBy.get(pk) || 0) + q) }
+        if (c.type === 'packaging' || c.type === 'output') { canPackOut += q * weightOf(name(c), true); madeBy.set(pk, (madeBy.get(pk) || 0) + q) }
+        else if (c.type === 'dispatch') { canDispatched += q * weightOf(name(c)); dispatchedBy.set(pk, (dispatchedBy.get(pk) || 0) + q) }
       }
       if ((c.type === 'wastage' || c.type === 'output') && isBy(c)) cakeKg += q
       if (c.type === 'output' && P.kind === 'oil' && P.product && P.product.test(name(c)) && !isBy(c) && !isPackagedName(P, name(c))) oilKg += q
@@ -251,7 +314,7 @@ export function computeCycleUnitCost(
     // cans it never made. Only when no oil output was logged do packed (then dispatched) cans stand in.
     const kgPerCan = P.kind === 'oil' && P.defaultUnitLitres ? oilKgPerUnit(P.defaultUnitLitres) : 0
     const oilEq = kgPerCan > 0 && oilKg > 0 ? oilKg / kgPerCan : 0
-    const units = oilEq > 0 ? Math.round(oilEq * 10) / 10 : (canPackOut > 0 ? canPackOut : canDispatched)
+    const units = oilEq > 0 ? Math.round(oilEq * 10) / 10 : (canPackOut > 0 ? Math.round(canPackOut * 1000) / 1000 : Math.round(canDispatched * 1000) / 1000)
     const start = firstProd && firstProd > from ? firstProd : from
     const charged = units > 0 || fedKg > 0 ? Math.max(1, dayDiff(start, to) + 1) : 0
     // Per category: months with real tagged spend use it (pro-rated to the charged days in that month);
@@ -312,6 +375,23 @@ export function computeCycleUnitCost(
         for (const [pk] of produced) perProduct[pk] = Math.round((poolBeforeCake * (priceByProduct.get(pk) as number)) / weightSum)
       }
     }
+    // Cost of each pack format: per-kg/L cost × what is in it + its materials.
+    let formatPart: Pick<CycleUnitCost, 'formatCosts' | 'costBasis' | 'costPerBase' | 'costPerBaseBeforeCake'> = {}
+    if (units > 0 && refBase > 0 && liveFormats.length > 0) {
+      const perBase = pool / units / refBase
+      const perBaseBefore = poolBeforeCake / units / refBase
+      const lines: FormatCostLine[] = []
+      for (const f of liveFormats.filter(x => x.active || x.is_default).sort((a, b) => a.sort_order - b.sort_order)) {
+        const a = formatUnitCost(f, fById, perBase, costBasis)
+        const b = formatUnitCost(f, fById, perBaseBefore, costBasis)
+        if (!a || !b) continue
+        lines.push({
+          key: f.key, name: f.name, size: f.content_qty != null && f.content_unit ? sizeLabel(f.content_qty, f.content_unit) : null, isDefault: f.is_default,
+          unitCost: Math.round(a.total * 100) / 100, unitCostBeforeCake: Math.round(b.total * 100) / 100, content: Math.round(a.content * 100) / 100, materials: a.materials,
+        })
+      }
+      if (lines.length > 0) formatPart = { formatCosts: lines, costBasis, costPerBase: Math.round(perBase * 10000) / 10000, costPerBaseBeforeCake: Math.round(perBaseBefore * 10000) / 10000 }
+    }
     return {
       factoryType: type, from, to, cycleDays, chargedDays: charged, basis,
       rawKgFed: Math.round(fedKg * 100) / 100, rawCostPerKg: Math.round((fedKg > 0 ? material / fedKg : overallPrice) * 100) / 100,
@@ -323,6 +403,7 @@ export function computeCycleUnitCost(
       sources: { labour: lB.source, electricity: eB.source, overhead: oB.source },
       rawPrices,
       wasteCostPerKg: Math.round(cakePrice * 100) / 100,
+      ...formatPart,
       complete: missing.length === 0, missing,
     }
   }
@@ -338,10 +419,12 @@ export function computeCycleUnitCost(
 
 /** What a stocked product is to this factory: raw material, finished unit, by-product, bulk intermediate (pressed oil before packing) or other. */
 export type StockRole = 'raw' | 'finished' | 'byproduct' | 'bulk' | 'other'
-export function stockRoleOf(factoryType: string | null | undefined, productName: string | null | undefined): StockRole {
+export function stockRoleOf(factoryType: string | null | undefined, productName: string | null | undefined, formats: PackFormatRow[] = []): StockRole {
   const P = getCostingProfile(factoryType)
   const n = productName || ''
   if (isByproductName(P, n)) return 'byproduct'
+  // A pack format the factory defined (a carton called whatever it likes) is a finished good.
+  if (formats.length > 0 && matchPackName(formats, n)) return 'finished'
   if (P.kind !== 'count' && isPackagedName(P, n)) return 'finished'
   if (P.kind === 'count') return 'finished'
   if (isRawIntakeName(P, n)) return 'raw'
@@ -365,6 +448,26 @@ async function fetchAllCaptures(service: any, ownerId: string, locationId: strin
   }
   // One unit for every quantity (g/tonnes/oil litres → kg; piece counts left out) so costs and yields compare like with like.
   return normalizeCaptureUnits(out, factoryType).captures
+}
+
+/**
+ * A factory's current pack formats. Before its list has been written (nobody has opened Pack sizes yet) the starting
+ * list for its type stands in, so costs per size are available from day one. Never throws: no table / no rows =
+ * the starting list; the caller treats [] as "every pack is one default unit".
+ */
+export async function loadPackFormats(service: any, locationId: string | null, factoryType: string | null): Promise<PackFormatRow[]> {
+  if (locationId) {
+    try {
+      const { data, error } = await service.from('pos_factory_pack_formats')
+        .select('id, location_id, key, version, name, content_qty, content_unit, contains_format_id, contains_qty, materials, sale_price, aliases, is_default, active, sort_order, superseded_at')
+        .eq('location_id', locationId).is('superseded_at', null).order('sort_order')
+      if (!error && data && data.length > 0) return data as PackFormatRow[]
+    } catch { /* fall through to the starting list */ }
+  }
+  return seedFormatsFor(factoryType).map((s, i): PackFormatRow => ({
+    id: 'seed-' + s.key, key: s.key, version: 1, name: s.name, content_qty: s.content_qty, content_unit: s.content_unit,
+    contains_format_id: null, contains_qty: null, materials: [], sale_price: null, aliases: s.aliases, is_default: s.is_default, active: s.active, sort_order: i,
+  }))
 }
 
 async function ownerCountry(service: any, ownerId: string): Promise<{ country: string | null; profileType: string | null; currency: string | null }> {
@@ -410,7 +513,8 @@ export async function loadCycleUnitCost(service: any, ownerId: string, locationI
           if (!herr && hrows && hrows.length > 0) settings.history = hrows.map((h: any) => ({ from: String(h.effective_from), staffPerDay: num(h.staff_per_day), electricityPerDay: num(h.electricity_per_day), overhead: num(h.overhead) }))
         }
       }
-      results.push(computeCycleUnitCost(caps, settings, parseCycle(basis), type, now, undefined, factoryTimeZone(country), currency, (countRows || []) as StockCount[]))
+      const formats = await loadPackFormats(service, f.id, type)
+      results.push(computeCycleUnitCost(caps, settings, parseCycle(basis), type, now, undefined, factoryTimeZone(country), currency, (countRows || []) as StockCount[], formats))
     }
     if (results.length === 0) return null
     if (results.length === 1) return results[0]
@@ -418,7 +522,8 @@ export async function loadCycleUnitCost(service: any, ownerId: string, locationI
     const units = sum('unitsProduced')
     const first = results[0]
     return {
-      ...first, material: sum('material'), cakeCredit: sum('cakeCredit'), labour: sum('labour'), electricity: sum('electricity'),
+      ...first, formatCosts: undefined, costBasis: undefined, costPerBase: undefined, costPerBaseBeforeCake: undefined, // per-size costs belong to one factory; they are not summed
+      material: sum('material'), cakeCredit: sum('cakeCredit'), labour: sum('labour'), electricity: sum('electricity'),
       overhead: sum('overhead'), pool: sum('pool'), unitsProduced: units, rawKgFed: sum('rawKgFed'),
       unitCost: units > 0 ? Math.round(sum('pool') / units) : 0,
       unitCostBeforeCake: units > 0 ? Math.round((sum('pool') + sum('cakeCredit')) / units) : 0,

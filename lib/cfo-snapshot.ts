@@ -6,7 +6,7 @@ import { getUserLocale } from '@/lib/get-currency'
 import { getDateRange } from '@/lib/cfo-date-range'
 import { createServiceClient } from '@/lib/supabase/server'
 import { computeFactoryFinancials, mergeFactoryFinancials, type FactoryCapture, type FactoryActuals } from '@/lib/factory-financials'
-import { parseCycle } from '@/lib/factory-unit-cost'
+import { parseCycle, loadPackFormats } from '@/lib/factory-unit-cost'
 import { normalizeCaptureUnits } from '@/lib/factory-units'
 import { factoryTimeZone } from '@/lib/factory-time'
 import { computeMoney, type MoneyReport } from '@/lib/factory-money'
@@ -332,7 +332,9 @@ export async function buildCfoSnapshot({ supabase, ownerId, user, isOwner, param
           ((countRows || []) as any[]).filter(c => c.location_id === f.id),
           win, Date.now(), settings, effectiveType, actualsBy.get(f.id),
           // Cost per can is worked out over this factory's own cost cycle (default last 28 days), same as its Inventory/Costing tabs.
-          parseCycle(saved?.electricity_basis), factoryTimeZone(countryCode)),
+          parseCycle(saved?.electricity_basis), factoryTimeZone(countryCode),
+          // Pack sizes: a bottle is costed by what is in it, not as a whole can.
+          await loadPackFormats(svc, f.id, effectiveType)),
       })
     }
   }

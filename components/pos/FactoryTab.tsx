@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useCallback, Fragment } from 'react'
 import { PACKAGED_NAME, getCostingProfile, unitNaming, isPackagedName, isByproductName, isRawIntakeName, oilKgPerUnit, hasDefaultMachines } from '@/lib/factory-costing-profiles'
 import { useLang } from '@/components/LanguageProvider'
 import FactoryOwedPanel from '@/components/pos/FactoryOwedPanel'
+import FactoryPackFormats from '@/components/pos/FactoryPackFormats'
 import { formatMoney } from '@/lib/pos-format'
 import type { StockKind } from '@/lib/factory-stock'
 import { canonProductKey, guessRawPricePerKg, displayProductName } from '@/lib/factory-stock'
@@ -1779,7 +1780,7 @@ function InventoryView({ inv, intakes, currencySymbol, outputs, dispatches, sele
         if (r.role === 'bulk') continue // pressed oil before packing: counted once it is packed into jerrycans
         // Each raw material at ITS OWN price (a kg of whole coconut is not a kg of copra), then a known guess, then the average.
         const rawCost = cc?.rawPrices?.[r.key || canonProductKey(r.name)] || guessRawPricePerKg(r.name, currencySymbol) || cc?.rawCostPerKg || 0
-        const cost = r.role === 'finished' ? (cc?.perProduct?.[(r.name || '').toLowerCase()] || cc?.unitCost || 0) : r.role === 'raw' ? rawCost : r.role === 'byproduct' ? (cc?.wasteCostPerKg || 0) : 0
+        const cost = r.role === 'finished' ? (r.packCost || cc?.perProduct?.[(r.name || '').toLowerCase()] || cc?.unitCost || 0) : r.role === 'raw' ? rawCost : r.role === 'byproduct' ? (cc?.wasteCostPerKg || 0) : 0
         items.push({
           generic: r,
           name: r.name, category: r.role === 'raw' ? 'raw' : r.role === 'finished' ? 'finished' : r.role === 'byproduct' ? 'byproduct' : '',
@@ -1796,6 +1797,11 @@ function InventoryView({ inv, intakes, currencySymbol, outputs, dispatches, sele
       kind: 'cans', name: 'Sesame oil - Jerrycan Matungi (20L)', category: 'finished', quantity: d.jerrycansInStock || 0, unit: 'item',
       cost: d.jerrycanCost || 0, usagePerDay: (d.jerrycansDispatchedLast30 || 0) / 30,
     })
+    // Every other pack size the press fills (bottles): its own stock row, costed by what is in it.
+    for (const ps of (Array.isArray(d.packStock) ? d.packStock : [])) {
+      const g = (Array.isArray(d.genericStock) ? d.genericStock : []).find((x: any) => x.name === ps.name)
+      items.push({ generic: g, name: ps.name, category: 'finished', quantity: ps.inStock || 0, unit: 'item', cost: ps.unitCost || 0 })
+    }
     items.push({
       kind: 'waste', name: 'Sesame waste', category: 'byproduct', quantity: d.wasteInStock || 0, unit: 'kg',
       cost: d.wasteCostPerKg || 0, usagePerDay: (d.wasteDispatchedLast30 || 0) / 30,
@@ -1932,6 +1938,14 @@ function InventoryView({ inv, intakes, currencySymbol, outputs, dispatches, sele
                             <td colSpan={4} style={{ ...tdStyle, color: 'var(--tx3)', fontSize: 10 }}>not added again — included in the balance above</td>
                           </tr>
                         ))
+                      )}
+                      {isOpen && (r.generic?.parts?.packedInto > 0 || r.generic?.parts?.opened > 0) && (
+                        <tr>
+                          <td colSpan={8} style={{ ...tdStyle, color: 'var(--tx2)', fontSize: 12 }}>
+                            {r.generic.parts.packedInto > 0 && <div>{tc('pos_factory.pack_inv_packed_into', { n: fmtInt(r.generic.parts.packedInto) })}</div>}
+                            {r.generic.parts.opened > 0 && <div>{tc(r.generic.parts.opened === 1 ? 'pos_factory.pack_inv_opened_one' : 'pos_factory.pack_inv_opened_many', { n: fmtInt(r.generic.parts.opened) })}</div>}
+                          </td>
+                        </tr>
                       )}
                       {isOpen && (
                         <tr>
@@ -3030,14 +3044,23 @@ function CostingView({ intakes: intakesAll, outputs: outputsAll, wastages: wasta
   // per-product split). This screen also keeps its own what-if arithmetic, so show the official figure and say
   // so plainly when the two differ.
   const [officialCost, setOfficialCost] = useState<number | null>(null)
+  // What one pack of each size costs (from the factory's Pack sizes) — so the 20 L figure is one choice of several.
+  const [packCosts, setPackCosts] = useState<{ key: string; name: string; size: string | null; isDefault: boolean; unitCost: number; content: number; materials: number }[] | null>(null)
+  const [packCostKey, setPackCostKey] = useState<string>('')
   useEffect(() => {
     if (previewCaptures) return
     let live = true
     const q = selectedLocation && selectedLocation !== 'all' ? '?location_id=' + encodeURIComponent(selectedLocation) : ''
     fetch('/api/pos/factory/sesame-production' + q)
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (live) setOfficialCost(Number(d?.cycleCost?.unitCost) > 0 ? Number(d.cycleCost.unitCost) : null) })
-      .catch(() => { if (live) setOfficialCost(null) })
+      .then(d => {
+        if (!live) return
+        setOfficialCost(Number(d?.cycleCost?.unitCost) > 0 ? Number(d.cycleCost.unitCost) : null)
+        const lines = Array.isArray(d?.cycleCost?.formatCosts) ? d.cycleCost.formatCosts : null
+        setPackCosts(lines && lines.length > 1 ? lines : null)
+        setPackCostKey(prev => (lines && lines.some((l: any) => l.key === prev) ? prev : (lines?.find((l: any) => l.isDefault)?.key || lines?.[0]?.key || '')))
+      })
+      .catch(() => { if (live) { setOfficialCost(null); setPackCosts(null) } })
     return () => { live = false }
   }, [selectedLocation, previewCaptures])
   const costDiffers = officialCost != null && costPerJerrycan > 0 && Math.abs(officialCost - costPerJerrycan) / officialCost > 0.02
@@ -3048,6 +3071,20 @@ function CostingView({ intakes: intakesAll, outputs: outputsAll, wastages: wasta
         <div role="status" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid var(--b)', background: 'var(--sf)', marginBottom: 12, fontSize: 12, color: 'var(--tx2)' }}>
           <strong style={{ color: 'var(--tx)' }}>{tc('pos_factory.cost_official', { official: fmt(currencySymbol, officialCost) })}</strong>
           {costDiffers && <div style={{ marginTop: 4 }}>{tc('pos_factory.cost_differs', { local: fmt(currencySymbol, costPerJerrycan) })}</div>}
+          {packCosts && (() => {
+            const sel = packCosts.find(l => l.key === packCostKey) || packCosts[0]
+            return (
+              <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+                <label htmlFor="pack-cost-select" style={{ fontWeight: 600, color: 'var(--tx)', minHeight: 0 }}>{tc('pos_factory.pack_cost_of_one')}</label>
+                <select id="pack-cost-select" value={sel.key} onChange={e => setPackCostKey(e.target.value)}
+                  style={{ minHeight: 44, fontSize: 16, padding: '0 10px', borderRadius: 8, border: '1px solid var(--b)', background: 'var(--bg)', color: 'var(--tx)', maxWidth: '100%' }}>
+                  {packCosts.map(l => <option key={l.key} value={l.key}>{l.size && !l.name.includes(l.size) ? l.name + ' · ' + l.size : l.name}</option>)}
+                </select>
+                <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--tx)', fontVariantNumeric: 'tabular-nums' }}>{fmt(currencySymbol, sel.unitCost)}</span>
+                {sel.materials > 0 && <span>{tc('pos_factory.pack_cost_split', { content: fmt(currencySymbol, sel.content), materials: fmt(currencySymbol, sel.materials) })}</span>}
+              </div>
+            )
+          })()}
         </div>
       )}
       {/* Real Operating Costs */}
@@ -3365,6 +3402,9 @@ function CostingView({ intakes: intakesAll, outputs: outputsAll, wastages: wasta
           <span style={{ fontSize: 10, color: 'var(--tx3)' }}>{ratesMsg ?? 'Edits above are what-ifs until you save. Saved rates are what the CFO uses.'}</span>
         </div>
       </div>
+
+      {/* Pack sizes this factory makes (owner/manager only; hidden for floor staff and for 'All factories') */}
+      <FactoryPackFormats selectedLocation={selectedLocation} currencySymbol={currencySymbol} />
 
       {/* KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 20 }}>

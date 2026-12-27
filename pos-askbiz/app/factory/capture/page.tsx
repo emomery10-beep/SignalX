@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { usePosAuth } from '@/lib/hooks/usePosAuth'
 import { useLang } from '@/components/LanguageProvider'
@@ -9,6 +9,8 @@ import { bulkUpsertResourceFromApi, isResourceCacheStale } from '@/lib/pos-resou
 import { hasPermission } from '@/lib/pos-permissions'
 import { allowedUnitsFor, defaultUnitFor } from '@/lib/factory-units'
 import { allowedFactoryProducts, isSeedOnlyStep, resolveFactoryType } from '@/lib/factory-product-rules'
+import { matchFormat, sizeLabel, type PackFormatRow } from '@/lib/factory-pack-formats'
+import { getCostingProfile } from '@/lib/factory-costing-profiles'
 import { enqueueOfflineWrite, replayOfflineQueue, generateClientTxId, OfflineQueueQuotaError } from '@/lib/pos-offline-queue'
 
 // ── Design tokens ────────────────────────────────────────────────────────────
@@ -37,8 +39,8 @@ const SALE_ANNOTATABLE_TYPES: CaptureType[] = ['output', 'wastage']
 // PARAM_ANNOTATABLE_TYPES in the capture API route.
 const PARAM_ANNOTATABLE_TYPES: CaptureType[] = ['intake', 'intake_arrival', 'intake_feed', 'output']
 
-// Common container sizes offered as quick-pick chips on the packaging type's
-// details screen — a starting point, not a closed set; the field next to
+// Fallback container sizes for quick-pick chips on the packaging type's details screen when the factory has no
+// pack formats loaded (and for count-type factories, alongside theirs) — a starting point, not a closed set; the field next to
 // them is always typeable for anything not listed (50kg sack, 1kg tin, etc).
 const CONTAINER_SIZE_CHIPS = ['5L', '10L', '20L', '1kg', '25kg', '50kg']
 
@@ -200,7 +202,30 @@ export default function FactoryCapturePage() {
     if (unitTouched || !captureType || captureType === 'packaging') return
     setUnit(defaultUnitFor(locationFactoryType, captureType, product))
   }, [product, captureType, locationFactoryType, unitTouched])
-  const productOptions = allowedFactoryProducts(locationFactoryType, captureType, inventory.map(i => i.name))
+  // This factory's pack formats (Operating Costs → Pack sizes). null until loaded / if unavailable = the old lists.
+  const [packFormats, setPackFormats] = useState<{ active: PackFormatRow[]; off: PackFormatRow[] } | null>(null)
+  const productOptions = allowedFactoryProducts(locationFactoryType, captureType, inventory.map(i => i.name), packFormats || undefined)
+  // Packing quick-picks: the switched-on single packs' sizes. Oil / liquid factories get only their own sizes; count
+  // factories keep the general chips too.
+  const sizeChips = useMemo(() => {
+    const fromFormats = Array.from(new Set((packFormats?.active || [])
+      .filter(f => f.content_qty != null && f.content_unit && f.content_unit !== 'pcs' && !f.superseded_at)
+      .map(f => sizeLabel(f.content_qty!, f.content_unit!))))
+    const countFactory = getCostingProfile(locationFactoryType).kind === 'count'
+    if (fromFormats.length === 0) return CONTAINER_SIZE_CHIPS
+    return countFactory ? Array.from(new Set([...fromFormats, ...CONTAINER_SIZE_CHIPS])) : fromFormats
+  }, [packFormats, locationFactoryType])
+  // Choosing a pack by name fills in its container size (still editable). Only fills a blank or its own earlier fill.
+  const [autoSize, setAutoSize] = useState('')
+  useEffect(() => {
+    if (captureType !== 'packaging' || !product || !packFormats) return
+    const m = matchFormat(packFormats.active, product)
+    if (!m || m.format.content_qty == null || !m.format.content_unit) return
+    const size = sizeLabel(m.format.content_qty, m.format.content_unit)
+    setUnit(u => (!u.trim() || u === autoSize) ? size : u)
+    setAutoSize(size)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product, captureType, packFormats])
   const [isIntermediate, setIsIntermediate] = useState(false)
 
   // Managers/owner only — floor staff pick from the list, never add to it.
@@ -245,6 +270,10 @@ export default function FactoryCapturePage() {
     fetch('/api/pos/config', { headers: session.headers })
       .then(r => r.json())
       .then(d => setLocationFactoryType(resolveFactoryType(d?.location_factory_type, d?.factory_type)))
+      .catch(() => {})
+    fetch('/api/pos/factory/pack-formats', { headers: session.headers })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d && Array.isArray(d.formats)) setPackFormats({ active: d.formats, off: Array.isArray(d.off) ? d.off : [] }) })
       .catch(() => {})
     fetch('/api/pos/factory/capture-holds?status=open', { headers: session.headers })
       .then(r => r.json())
@@ -759,7 +788,7 @@ export default function FactoryCapturePage() {
               {tc('factory_capture.container_size_label')} <span style={{ color: RED }}>*</span>
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-              {CONTAINER_SIZE_CHIPS.map(c => (
+              {sizeChips.map(c => (
                 <button key={c} onClick={() => setUnit(c)}
                   style={{ padding: '6px 12px', borderRadius: 20, border: `1.5px solid ${unit === c ? TEAL : 'rgba(255,255,255,0.15)'}`, background: unit === c ? `${TEAL}20` : 'transparent', color: unit === c ? TEAL : 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: unit === c ? 700 : 400, cursor: 'pointer' }}>
                   {c}

@@ -34,6 +34,7 @@ export interface StockCount {
 }
 
 import { PACKAGED_NAME } from './factory-costing-profiles'
+import { canonicalizePackNames, expandPackCaptures, parentPacksOf, PACK_CONSUME, type PackFormatRow } from './factory-pack-formats'
 
 export const FACTORY_COUNT_REASON = 'factory_stock_count'
 export const JERRYCAN_PRODUCTION_COST = 6000 // KSh per 20L jerrycan
@@ -239,7 +240,7 @@ export function computeFactoryStock(captures: StockCapture[], now: number = Date
 // ("Coconut oil") is a count of jerrycans, so it moves the jerrycan row — not a
 // separate kg row that no screen shows.
 // ─────────────────────────────────────────────────────────────────────────
-export interface GenericStockParts { received: number; produced: number; byproductMade: number; fed: number; wasted: number; dispatched: number; /** Whole nuts dried into copra since the last count (nuts per kg of copra × own-dried copra kg). */ dried?: number }
+export interface GenericStockParts { /** Bottles used up by packing cartons. */ packedInto?: number; /** Cartons opened to cover loose sales (their bottles are in the balance). */ opened?: number; received: number; produced: number; byproductMade: number; fed: number; wasted: number; dispatched: number; /** Whole nuts dried into copra since the last count (nuts per kg of copra × own-dried copra kg). */ dried?: number }
 export interface GenericStockRow {
   name: string; unit?: string | null; onHand: number; in: number; out: number; lastDispatchPrice: number
   /** How the balance is built: received + produced (+ by-product made) − fed − lost − dispatched. */
@@ -397,10 +398,13 @@ export function copraCostPerKg(chain: CoconutChain | null, nutPrice: number): nu
 }
 
 
-export function computeGenericStock(rawCaptures: GenericCapture[], counts: StockCount[] = []): GenericStockRow[] {
+export function computeGenericStock(rawCaptures: GenericCapture[], rawCounts: StockCount[] = [], formats: PackFormatRow[] = []): GenericStockRow[] {
   const round = (v: number) => Math.round(v * 100) / 100
   const isBy = isByName
-  const captures = foldPackCaptures(rawCaptures)
+  // Every spelling of a pack (its alias, "500ml bottle") lands on its format's one name, in the captures and the counts.
+  const counts = canonicalizePackNames(rawCounts, formats)
+  // Packing a carton uses up its bottles (see expandPackCaptures); a carton's own balance is cartons made − sent.
+  const captures = foldPackCaptures(expandPackCaptures(rawCaptures, formats))
   const chain = coconutChain(captures, counts)
 
   // Latest physical count per product (re-anchors that product's balance).
@@ -422,11 +426,12 @@ export function computeGenericStock(rawCaptures: GenericCapture[], counts: Stock
     else if (c.type === 'output' || c.type === 'packaging') part = 'produced'
     else if (c.type === 'intake_feed') part = 'fed'
     else if (c.type === 'dispatch') part = 'dispatched'
+    else if (c.type === PACK_CONSUME) part = 'packedInto'
     else if (c.type === 'wastage') part = isBy(key) ? 'byproductMade' : 'wasted'
     if (!part) continue
     const cnt = latestCount.get(key)
     const row = acc.get(key) || { key, name: raw, unit: c.unit ?? null, onHand: 0, in: 0, out: 0, lastDispatchPrice: 0, priceAt: 0, nameVotes: new Map(),
-      parts: { received: 0, produced: 0, byproductMade: 0, fed: 0, wasted: 0, dispatched: 0 }, shortfall: 0, counted: cnt ? { qty: round(cnt.qty), at: cnt.at } : null } as Acc
+      parts: { received: 0, produced: 0, byproductMade: 0, fed: 0, wasted: 0, dispatched: 0, packedInto: 0 }, shortfall: 0, counted: cnt ? { qty: round(cnt.qty), at: cnt.at } : null } as Acc
     row.nameVotes.set(raw, (row.nameVotes.get(raw) || 0) + 1)
     // Movements before the latest physical count are already inside the counted figure.
     if (!cnt || ts(c.created_at) > ts(cnt.at)) row.parts[part] += qty
@@ -436,22 +441,55 @@ export function computeGenericStock(rawCaptures: GenericCapture[], counts: Stock
   // A count for a product with no captures after it still has a balance.
   for (const [key, cnt] of latestCount) if (!acc.has(key) && [...captures].some(c => canonProductKey(c.product_name) === key)) {
     acc.set(key, { key, name: key, unit: null, onHand: 0, in: 0, out: 0, lastDispatchPrice: 0, priceAt: 0, nameVotes: new Map(),
-      parts: { received: 0, produced: 0, byproductMade: 0, fed: 0, wasted: 0, dispatched: 0 }, shortfall: 0, counted: { qty: round(cnt.qty), at: cnt.at } })
+      parts: { received: 0, produced: 0, byproductMade: 0, fed: 0, wasted: 0, dispatched: 0, packedInto: 0 }, shortfall: 0, counted: { qty: round(cnt.qty), at: cnt.at } })
   }
-  return [...acc.values()].map(r => {
+  const rows = [...acc.values()].map(r => {
     const p = r.parts
     const base = r.counted ? r.counted.qty : 0
     const inn = p.received + p.produced + p.byproductMade
     // Nuts dried into copra since the last count (the ratio is worked out from the owner's own counts).
     const dried = chain && chain.ratio && r.key === chain.nutKey ? Math.round(chain.ratio * chain.ownCopraKgSinceCount * 100) / 100 : 0
-    const out = p.fed + p.wasted + p.dispatched + dried
+    const out = p.fed + p.wasted + p.dispatched + (p.packedInto || 0) + dried
     const voted = [...r.nameVotes.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0]?.[0] || r.name
     const name = displayProductName(voted)
     return {
       key: r.key, name, unit: r.unit, counted: r.counted, lastDispatchPrice: r.lastDispatchPrice,
-      parts: { received: round(p.received), produced: round(p.produced), byproductMade: round(p.byproductMade), fed: round(p.fed), wasted: round(p.wasted), dispatched: round(p.dispatched), ...(dried > 0 ? { dried } : {}) },
+      parts: { received: round(p.received), produced: round(p.produced), byproductMade: round(p.byproductMade), fed: round(p.fed), wasted: round(p.wasted), dispatched: round(p.dispatched), ...((p.packedInto || 0) > 0 ? { packedInto: round(p.packedInto || 0) } : {}), ...(dried > 0 ? { dried } : {}) },
       ...(chain && r.key === chain.nutKey ? { unit: 'pcs', nutsPerKgCopra: chain.ratio } : {}),
       in: round(inn), out: round(out), onHand: round(Math.max(0, base + inn - out)), shortfall: round(Math.max(0, out - (base + inn))),
     }
   })
+  return openCartons(rows, formats)
+}
+
+/**
+ * Partial cartons. Bottles sold loose come out of the loose bottles first; when those run out, cartons are opened — so a
+ * shortfall of bottles is covered by whole cartons (each holding `contains_qty`), and the rest of an opened carton stays
+ * on the bottle row as loose bottles. Cartons are therefore always whole; the part-used one shows as loose bottles.
+ * What was opened is reported on both rows (parts.opened). Anything cartons cannot cover stays a shortfall.
+ */
+function openCartons(rows: GenericStockRow[], formats: PackFormatRow[]): GenericStockRow[] {
+  const round2 = (v: number) => Math.round(v * 100) / 100
+  const byKey = new Map(rows.map(r => [r.key, r]))
+  for (const child of formats.filter(f => !f.superseded_at && f.content_qty != null)) {
+    const childRow = byKey.get(canonProductKey(child.name))
+    if (!childRow) continue
+    for (const { pack, per } of parentPacksOf(formats, child)) {
+      const cartonRow = byKey.get(canonProductKey(pack.name))
+      if (!cartonRow || !(per > 0) || !(childRow.shortfall > 0) || !(cartonRow.onHand > 0)) continue
+      // Only loose SALES can be covered by opening a carton: bottles missing because cartons were packed from bottles
+      // that were never logged are a record gap, not a reason to open the very cartons they went into.
+      const coverable = Math.min(childRow.shortfall, childRow.parts.dispatched || 0)
+      const opened = Math.min(Math.floor(cartonRow.onHand), Math.ceil(coverable / per - 1e-9))
+      if (opened <= 0) continue
+      const base = childRow.counted ? childRow.counted.qty : 0
+      childRow.onHand = round2(Math.max(0, base + childRow.in - childRow.out + opened * per))
+      childRow.shortfall = round2(Math.max(0, childRow.out - (base + childRow.in) - opened * per))
+      childRow.parts = { ...childRow.parts, opened: (childRow.parts.opened || 0) + opened }
+      cartonRow.onHand = round2(Math.max(0, cartonRow.onHand - opened))
+      cartonRow.out = round2(cartonRow.out + opened)
+      cartonRow.parts = { ...cartonRow.parts, opened: (cartonRow.parts.opened || 0) + opened }
+    }
+  }
+  return rows
 }

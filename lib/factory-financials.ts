@@ -32,6 +32,7 @@ import { computeFactoryStock, computeGenericStock, foldPackCaptures, canonProduc
 import { getCostingProfile, isPackagedName, isByproductName } from '@/lib/factory-costing-profiles'
 import { WORKING_DAYS_PER_MONTH } from '@/lib/factory-cost-defaults'
 import { computeCycleUnitCost, stockRoleOf, type FactoryCycle } from '@/lib/factory-unit-cost'
+import { matchFormat, matchPackName, type PackFormatRow } from '@/lib/factory-pack-formats'
 import { dayOfInZone, DEFAULT_FACTORY_TZ } from '@/lib/factory-time'
 
 export interface FactoryCapture extends StockCapture {
@@ -153,16 +154,21 @@ export function computeFactoryFinancials(
   cycle?: FactoryCycle,
   // The factory's own clock (see lib/factory-time). Every day bucket below is a day on that clock.
   tz: string = DEFAULT_FACTORY_TZ,
+  // The factory's pack formats: a 500 ml bottle is costed as 500 ml of oil plus its packaging, not as a whole 20 L can.
+  formats: PackFormatRow[] = [],
 ): FactoryFinancials {
   // Packs logged against the bulk oil are jerrycans — the same fold the Inventory tab uses, so stock, cost and
   // revenue all count the same cans.
   const captures = foldPackCaptures(rawCaptures as any[]) as FactoryCapture[]
   const dayOf = (iso?: string | null) => (iso ? dayOfInZone(new Date(iso).getTime(), tz) : '')
   const profile = factoryType === undefined ? null : getCostingProfile(factoryType)
+  const liveFormats = formats.filter(f => !f.superseded_at)
   const isCan = (c: StockCapture): boolean => profile
     ? (isPackagedName(profile, c.product_name) && !isByproductName(profile, c.product_name)) ||
       // A packaging capture is a finished unit whatever its product is called.
-      (c.type === 'packaging' && !isByproductName(profile, c.product_name))
+      (c.type === 'packaging' && !isByproductName(profile, c.product_name)) ||
+      // A carton / multi-pack the factory defined is a finished pack whatever it is called.
+      (liveFormats.length > 0 && !isByproductName(profile, c.product_name) && matchPackName(liveFormats, c.product_name) !== null)
     : legacyIsCan(c)
   const isByproduct = (c: StockCapture): boolean => profile ? isByproductName(profile, c.product_name) : legacyIsByproduct(c)
   const out: FactoryFinancials = {
@@ -282,11 +288,13 @@ export function computeFactoryFinancials(
   // Cycle method: replaces the all-history average with this factory's cycle cost. The cake credit is NOT
   // taken off here (cake sales are revenue below — netting them off cost too would count them twice).
   let perProduct: Record<string, number> | undefined
+  const formatCostBy = new Map<string, number>() // format key → cost of one pack (before the cake credit)
   if (cycle) {
-    const cc = computeCycleUnitCost(captures, settings, cycle, factoryType, now, actuals, tz, null, counts as any[])
+    const cc = computeCycleUnitCost(captures, settings, cycle, factoryType, now, actuals, tz, null, counts as any[], formats)
     if (cc.unitsProduced > 0) {
       unitCost = cc.unitCostBeforeCake
       perProduct = cc.perProduct
+      for (const l of cc.formatCosts || []) formatCostBy.set(l.key, l.unitCostBeforeCake)
       const poolBefore = cc.material + cc.labour + cc.electricity + cc.overhead
       out.cost = {
         ...out.cost,
@@ -303,6 +311,18 @@ export function computeFactoryFinancials(
   // Sesame uses the count-anchored balance from lib/factory-stock; other
   // factories fall back to received − fed / produced − dispatched.
   const sesame = computeFactoryStock(captures, now, counts)
+  // What one finished pack of this product costs: its own split if the factory has one, else its pack format's cost
+  // (size-aware), else the single blended cost per can.
+  const costOf = (productName?: string | null): number => {
+    const key = (productName || '').trim().toLowerCase()
+    if (perProduct?.[key] != null) return perProduct[key]
+    if (formatCostBy.size > 0) {
+      const m = matchFormat(liveFormats, productName)
+      const v = m ? formatCostBy.get(m.format.key) : undefined
+      if (v != null) return v
+    }
+    return unitCost
+  }
   let arrivedKg = 0, cansDispatched = 0
   for (const c of captures) {
     const q = num(c.quantity)
@@ -316,10 +336,10 @@ export function computeFactoryFinancials(
     // Non-sesame factory: value each product's own balance (the same ledger the Inventory tab shows) — raw
     // materials at their own price, finished packs at the unit cost. By-products are not valued here (as before).
     let v = 0
-    for (const r of computeGenericStock(captures, counts as any[])) {
+    for (const r of computeGenericStock(captures, counts as any[], formats)) {
       const role = stockRoleOf(factoryType, r.name)
       if (role === 'raw') v += r.onHand * priceFor(r.name)
-      else if (role === 'finished') v += r.onHand * (perProduct?.[r.name.toLowerCase()] ?? unitCost)
+      else if (role === 'finished') v += r.onHand * costOf(r.name)
     }
     out.stockValue = v
   }
@@ -361,7 +381,7 @@ export function computeFactoryFinancials(
     }
     // Unpriced dispatches carry neither revenue nor cost until an approver prices them (keeps margin matched).
     // A factory with several priced products carries a cost per product; otherwise one blended cost applies.
-    const costPer = perProduct?.[(c.product_name || '').trim().toLowerCase()] ?? unitCost
+    const costPer = costOf(c.product_name)
     if (price > 0) book(date, qty * price, isCan(c) ? qty * costPer : 0, (c.product_name || 'Unknown').trim(), qty)
   }
 
@@ -374,7 +394,7 @@ export function computeFactoryFinancials(
     const qty = num(c.quantity)
     if (qty <= 0 || !within(day, w.start, w.end)) continue
     const key = (c.product_name || '').trim().toLowerCase()
-    out.wastageValue += isCan(c) ? qty * (perProduct?.[key] ?? unitCost) : qty * priceFor(c.product_name)
+    out.wastageValue += isCan(c) ? qty * costOf(c.product_name) : qty * priceFor(c.product_name)
   }
   out.wastageValue = Math.round(out.wastageValue)
 

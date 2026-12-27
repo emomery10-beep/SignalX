@@ -4,7 +4,8 @@ import { resolvePosAuth } from '@/lib/pos-auth'
 import {
   computeFactoryStock, computeGenericStock, canonProductKey, KIND_NAME, FACTORY_COUNT_REASON, type StockKind,
 } from '@/lib/factory-stock'
-import { loadCycleUnitCost } from '@/lib/factory-unit-cost'
+import { loadCycleUnitCost, loadPackFormats } from '@/lib/factory-unit-cost'
+import { canonicalPackName } from '@/lib/factory-pack-formats'
 import { ensureFactoryLocation } from '@/lib/ensure-factory-location'
 
 const json = (data: any, status = 200) => NextResponse.json(data, { status })
@@ -51,13 +52,16 @@ export async function POST(req: NextRequest) {
     // A coconut / other-factory product (no sesame "kind"): the count is stored under its own name and the
     // balance for that product restarts from it (see computeGenericStock).
     if (genericName) {
-      const key = canonProductKey(genericName)
-      const rows = computeGenericStock((caps || []) as any[], (counts || []) as any[])
+      // A count typed under any spelling of a pack ("500ml bottle") is saved under that pack's one name.
+      const formats = await loadPackFormats(service, locationId, null)
+      const countName = canonicalPackName(formats, genericName) || genericName
+      const key = canonProductKey(countName)
+      const rows = computeGenericStock((caps || []) as any[], (counts || []) as any[], formats)
       const row = rows.find(r => r.key === key)
       const systemQty = row ? row.onHand : 0
       const { error: gErr } = await service.from('pos_stock_adjustments').insert({
         owner_id: auth.ownerId, location_id: locationId, adjusted_by: auth.staffId || null,
-        product_name: genericName, system_qty: systemQty, counted_qty: counted, variance: counted - systemQty,
+        product_name: countName, system_qty: systemQty, counted_qty: counted, variance: counted - systemQty,
         unit_cost: 0, variance_value: 0, reason: FACTORY_COUNT_REASON, session_ref: 'factory-count',
         created_at: new Date().toISOString(),
       })

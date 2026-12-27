@@ -10,6 +10,8 @@
  */
 import { getFactoryLocationType } from './factory-location-types'
 import { getFactoryTypeTemplate } from './factory-templates'
+import { getCostingProfile } from './factory-costing-profiles'
+import { matchFormat, type PackFormatRow } from './factory-pack-formats'
 
 export type FactoryCaptureStep =
   'intake' | 'intake_arrival' | 'intake_feed' | 'output' | 'wastage' | 'dispatch' | 'packaging'
@@ -68,20 +70,49 @@ export function isSeedOnlyStep(factoryType: string | null | undefined, step: Fac
     (step === 'intake' || step === 'intake_arrival' || step === 'intake_feed')
 }
 
-export function allowedFactoryProducts(
-  factoryType: string | null | undefined,
-  step: FactoryCaptureStep | null,
-  inventoryNames: string[],
-): string[] {
-  const defaults = defaultFactoryProducts(factoryType, step)
-  if (isSeedOnlyStep(factoryType, step)) return defaults
-  // Same for dispatch: the oil factory's dispatch list is fixed (packs + by-product), inventory names don't pad it.
-  if (step === 'dispatch' && getFactoryLocationType(factoryType)?.oil) return defaults
+/**
+ * The factory's own pack formats (lib/factory-pack-formats): `active` are switched on, `off` are switched off. Optional
+ * everywhere — a factory that has never opened Pack sizes (or a failed load) passes nothing and gets exactly the old lists.
+ */
+export interface PackFormatsForRules { active: PackFormatRow[]; off: PackFormatRow[] }
+
+const dedupe = (names: string[]) => {
   const seen = new Set<string>()
-  return [...defaults, ...inventoryNames].filter(n => {
+  return names.filter(n => {
     const k = n.trim().toLowerCase()
     if (!k || seen.has(k)) return false
     seen.add(k)
     return true
   })
+}
+
+/**
+ * Packing and dispatch offer the factory's switched-on single packs (a 500 ml bottle, a 2 L bottle…) in addition to
+ * the built-in names, and drop a BUILT-IN pack name the factory has switched off. Multi-packs are not offered yet
+ * (their stock needs its own handling), and the generic "Finished product" placeholder of count factories is never
+ * injected — those factories keep their own product names.
+ */
+function withPackFormats(factoryType: string | null | undefined, builtIn: string[], inventory: string[], step: FactoryCaptureStep | null, formats?: PackFormatsForRules): string[] {
+  if (!formats || (step !== 'packaging' && step !== 'dispatch')) return dedupe([...builtIn, ...inventory])
+  const keptBuiltIn = builtIn.filter(n => !formats.off.some(f => matchFormat([f], n) !== null))
+  // A factory type's starting placeholder ("Bottled water", "Finished product") is not a real product name — skip it.
+  const P = getCostingProfile(factoryType)
+  const injected = formats.active
+    .filter(f => (f.content_qty != null || (!!f.contains_format_id && !!f.contains_qty)) && f.key !== 'pack-unit' && !f.superseded_at && !(P.kind !== 'oil' && f.name === P.defaultPackagedLabel))
+    .map(f => f.name)
+  return dedupe([...keptBuiltIn, ...injected, ...inventory])
+}
+
+export function allowedFactoryProducts(
+  factoryType: string | null | undefined,
+  step: FactoryCaptureStep | null,
+  inventoryNames: string[],
+  formats?: PackFormatsForRules,
+): string[] {
+  const defaults = defaultFactoryProducts(factoryType, step)
+  if (isSeedOnlyStep(factoryType, step)) return defaults
+  // Same for dispatch: the oil factory's dispatch list is fixed (packs + by-product); inventory names don't pad it.
+  // Its packs now come from its pack formats (the built-in pack names are the formats' starting values).
+  if (step === 'dispatch' && getFactoryLocationType(factoryType)?.oil) return withPackFormats(factoryType, defaults, [], step, formats)
+  return withPackFormats(factoryType, defaults, inventoryNames, step, formats)
 }

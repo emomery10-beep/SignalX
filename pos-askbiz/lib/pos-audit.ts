@@ -26,6 +26,7 @@ export type PosAuditEvent =
   | 'payment.recorded'
   | 'payment.reminder_sent'
   | 'factory.rates_changed'
+  | 'factory.pack_format_changed'
   // Transactions
   | 'transaction.refund'
   | 'transaction.amended'

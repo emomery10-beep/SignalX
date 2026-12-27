@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { resolvePosOwner } from '@/lib/pos-auth'
 import { logUsage } from '@/lib/log-usage'
 import { getDailyCache, setDailyCache } from '@/lib/ai-daily-cache'
-import { loadCycleUnitCost } from '@/lib/factory-unit-cost'
+import { loadCycleUnitCost, loadPackFormats, packUnitCost } from '@/lib/factory-unit-cost'
 import { PACKAGED_NAME, getCostingProfile, isByproductName, isRawIntakeName } from '@/lib/factory-costing-profiles'
 import { canonProductKey, computeGenericStock, foldPackCaptures } from '@/lib/factory-stock'
 
@@ -293,23 +293,30 @@ async function getFactoryData(service: any, ownerId: string, startDate: Date) {
   // taken back (voided) after the fact.
   let belowCost = { count: 0, shortfall: 0, examples: [] as string[] }
   try {
-    const cost = await loadCycleUnitCost(service, ownerId, null)
-    if (cost && cost.unitCostBeforeCake > 0) {
-      const { data: sold } = await service.from('pos_factory_captures')
-        .select('product_name, quantity, dispatch_price')
-        .eq('owner_id', ownerId).eq('status', 'approved').eq('type', 'dispatch').gt('dispatch_price', 0)
-        .gte('created_at', startDate.toISOString()).limit(2000)
-      for (const d of (sold || []) as any[]) {
+    // Each factory is costed on its own (its own cost per kg and pack sizes): a 500 ml bottle sold at 250 is
+    // not "below the cost of a 20 L can".
+    const { data: locs } = await service.from('pos_locations').select('id, factory_type').eq('owner_id', ownerId).eq('kind', 'factory')
+    const scopes: { id: string | null; type: string | null }[] = (locs || []).length > 0 ? (locs as any[]).map(l => ({ id: l.id as string, type: (l.factory_type as string) || null })) : [{ id: null, type: null }]
+    const { data: sold } = await service.from('pos_factory_captures')
+      .select('product_name, quantity, dispatch_price, location_id')
+      .eq('owner_id', ownerId).eq('status', 'approved').eq('type', 'dispatch').gt('dispatch_price', 0)
+      .gte('created_at', startDate.toISOString()).limit(2000)
+    for (const sc of scopes) {
+      const cost = await loadCycleUnitCost(service, ownerId, sc.id)
+      if (!cost || !(cost.unitCostBeforeCake > 0)) continue
+      const formats = await loadPackFormats(service, sc.id, cost.factoryType || sc.type)
+      for (const d of ((sold || []) as any[]).filter(x => sc.id == null || x.location_id === sc.id)) {
         const key = String(d.product_name || '').trim().toLowerCase()
-        const unit = cost.perProduct?.[key] ?? (PACKAGED_NAME.test(key) && !/waste|cake|husk|shell/.test(key) ? cost.unitCostBeforeCake : 0)
+        const isPack = PACKAGED_NAME.test(key) && !/waste|cake|husk|shell/.test(key)
+        const unit = cost.perProduct?.[key] != null ? cost.perProduct[key] : (isPack ? packUnitCost(cost, formats, d.product_name, true) : 0)
         if (unit > 0 && Number(d.dispatch_price) < unit) {
           belowCost.count++
           belowCost.shortfall += (unit - Number(d.dispatch_price)) * (Number(d.quantity) || 0)
-          if (belowCost.examples.length < 3) belowCost.examples.push(`${d.product_name}: sold at ${d.dispatch_price}, costs ${unit}`)
+          if (belowCost.examples.length < 3) belowCost.examples.push(`${d.product_name}: sold at ${d.dispatch_price}, costs ${Math.round(unit * 100) / 100}`)
         }
       }
-      belowCost.shortfall = Math.round(belowCost.shortfall)
     }
+    belowCost.shortfall = Math.round(belowCost.shortfall)
   } catch (e) { console.error('anomaly below-cost check failed:', e) }
   const { data: auditRows } = await service.from('pos_audit_log')
     .select('event, metadata').eq('owner_id', ownerId).in('event', ['capture.approved', 'capture.voided'])

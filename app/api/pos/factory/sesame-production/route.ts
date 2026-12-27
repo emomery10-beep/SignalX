@@ -6,7 +6,8 @@ import { hasPermission } from '@/lib/pos-permissions'
 import {
   computeFactoryStock, computeGenericStock, isWaste, FACTORY_COUNT_REASON,
 } from '@/lib/factory-stock'
-import { loadCycleUnitCost, stockRoleOf } from '@/lib/factory-unit-cost'
+import { loadCycleUnitCost, loadPackFormats, packUnitCost, stockRoleOf } from '@/lib/factory-unit-cost'
+import { nonDefaultFormatOf, sizeLabel } from '@/lib/factory-pack-formats'
 
 const json = (data: any, status = 200) => NextResponse.json(data, { status })
 
@@ -70,11 +71,13 @@ export async function GET(req: NextRequest) {
     const cycleCost = await loadCycleUnitCost(service, auth.ownerId, auth.locationId)
     const JERRYCAN_PRODUCTION_COST = cycleCost?.unitCost ?? 0
     const WASTE_COST_PER_KG = cycleCost?.wasteCostPerKg ?? 0
+    // The factory's pack sizes: each size is its own stock row, costed by what is in it (not as a whole can).
+    const formats = await loadPackFormats(service, auth.locationId, cycleCost?.factoryType || null)
 
     // Per-product stock for factories that are not the sesame press (coconut, groundnut, water, …), each product
     // tagged with its role so the Inventory tab can cost it: raw material, finished unit or by-product.
-    const genericStock = computeGenericStock(((allCaptures || []) as any[]).filter((c: any) => c.status === 'approved' || c.status == null), (counts || []) as any[])
-      .map(r => ({ ...r, role: stockRoleOf(cycleCost?.factoryType, r.name) }))
+    const genericStock = computeGenericStock(((allCaptures || []) as any[]).filter((c: any) => c.status === 'approved' || c.status == null), (counts || []) as any[], formats)
+      .map(r => { const role = stockRoleOf(cycleCost?.factoryType, r.name, formats); return { ...r, role, ...(role === 'finished' ? { packCost: packUnitCost(cycleCost, formats, r.name) } : {}) } })
 
     // Waste sold is COGS; waste still in stock is inventory value
     const wasteSoldCost = stock.wasteDispatched * WASTE_COST_PER_KG
@@ -89,11 +92,18 @@ export async function GET(req: NextRequest) {
         const price = Number(c.dispatch_price) > 0 ? Number(c.dispatch_price) : Number(c.sale_price) > 0 ? Number(c.sale_price) : 0
         return s + price * (Number(c.quantity) || 0)
       }, 0)
-    const costOfGoods = feedCost + jerrycansDispatched * JERRYCAN_PRODUCTION_COST + wasteSoldCost
+    // Sizes other than the factory's main one (bottles of an oil press that also fills 20 L cans). The can ledger above
+    // only knows cans, so these are added from the per-product ledger — and only where the factory presses sesame.
+    const otherPacks = stock.cansProduced + stock.cansDispatched > 0
+      ? genericStock.filter((r: any) => r.role === 'finished' && nonDefaultFormatOf(formats, r.name))
+      : []
+    const otherDispatchedCost = otherPacks.reduce((s: number, r: any) => s + r.parts.dispatched * (r.packCost || 0), 0)
+    const otherStockValue = otherPacks.reduce((s: number, r: any) => s + r.onHand * (r.packCost || 0), 0)
+    const costOfGoods = feedCost + jerrycansDispatched * JERRYCAN_PRODUCTION_COST + wasteSoldCost + otherDispatchedCost
     const grossMargin = totalRevenue - costOfGoods
 
     const rawMaterialsCost = remainingArrival * costPerKg
-    const finishedGoodsValue = jerrycansInStock * JERRYCAN_PRODUCTION_COST
+    const finishedGoodsValue = jerrycansInStock * JERRYCAN_PRODUCTION_COST + otherStockValue
     const totalStockValue = rawMaterialsCost + finishedGoodsValue + wasteStockValue
 
     // Dispatch prices are owner/production-manager only. Revenue and margin
@@ -129,6 +139,11 @@ export async function GET(req: NextRequest) {
       wasteStockValue,
       totalStockValue,
       genericStock: canSeePrices ? genericStock : genericStock.map((r: any) => ({ ...r, lastDispatchPrice: 0 })),
+      // One line per pack size other than cans: what is in stock, what has gone out, what one costs.
+      packStock: otherPacks.map((r: any) => {
+        const f = nonDefaultFormatOf(formats, r.name)
+        return { name: r.name, size: f && f.content_qty != null && f.content_unit ? sizeLabel(f.content_qty, f.content_unit) : null, produced: r.parts.produced, dispatched: r.parts.dispatched, inStock: r.onHand, unitCost: r.packCost || 0 }
+      }),
       cycleCost, // unit cost over the factory's cost cycle, with the full breakdown behind it
       stock, // per-product balance breakdown, latest delivery check and recent movements
     })

@@ -4,6 +4,7 @@ import { resolvePosAuth } from '@/lib/pos-auth'
 import { hasPermission } from '@/lib/pos-permissions'
 import { logPosAudit } from '@/lib/pos-audit'
 import { productOnHand } from '@/lib/factory-onhand'
+import { loadPackFormats } from '@/lib/factory-unit-cost'
 import { ownerFactoryTimeZone, zoneDayStart, zoneDayEnd } from '@/lib/factory-time'
 import { signPayload } from '@/lib/factory-photos'
 import { syncFactoryStockToInventory, STOCK_AFFECTING_TYPES } from '@/lib/factory-dispatch-to-inventory'
@@ -226,7 +227,11 @@ export async function PATCH(req: NextRequest) {
     let q = service.from('pos_factory_captures').select('type, product_name, quantity').eq('owner_id', auth.ownerId).eq('status', 'approved')
     if (existing.location_id) q = q.eq('location_id', existing.location_id)
     const { data: approvedCaps } = await q.limit(20000)
-    const { onHand } = productOnHand((approvedCaps || []) as any[], existing.product_name)
+    // Cartons use up their bottles when packed, and a bottle sale can be covered by opening a carton.
+    let packType: string | null = null
+    if (existing.location_id) { const { data: loc } = await service.from('pos_locations').select('factory_type').eq('id', existing.location_id).maybeSingle(); packType = (loc as any)?.factory_type || null }
+    const packFormats = await loadPackFormats(service, existing.location_id || null, packType)
+    const { onHand } = productOnHand((approvedCaps || []) as any[], existing.product_name, packFormats)
     if (Number(existing.quantity) > onHand + 1e-9) overStock = { onHand: Math.max(0, Math.round(onHand * 100) / 100), requested: Number(existing.quantity) }
     if (overStock && body.allow_over_stock !== true) {
       return json({
