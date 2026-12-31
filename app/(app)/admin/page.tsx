@@ -327,6 +327,8 @@ export default function AdminPage() {
   const [signups, setSignups] = useState<any[]>([])
   const [stripeData, setStripeData] = useState<any>(null)
   const [apiUsage, setApiUsage] = useState<any>(null)
+  const [invoices, setInvoices] = useState<any[]>([])
+  const [invForm, setInvForm] = useState({ month: new Date().toISOString().slice(0,7), provider: 'vercel', amount: '', note: '' })
   const [posFunnel, setPosFunnel] = useState<any>(null)
   const [sendingEmailFor, setSendingEmailFor] = useState<string | null>(null)
   const [resettingPinFor, setResettingPinFor] = useState<string | null>(null)
@@ -362,6 +364,7 @@ export default function AdminPage() {
         setXActivity(d.xActivity || [])
         setStripeData(d.stripe || null)
         setApiUsage(d.apiUsage || null)
+        setInvoices(d.platformInvoices || [])
         setPosFunnel(d.posFunnel || null)
         const days: Record<string, number> = {}
         const now = new Date()
@@ -377,6 +380,26 @@ export default function AdminPage() {
         setSignups(Object.entries(days).map(([date, count]) => ({ date, count })))
       }
     } finally { setLoading(false) }
+  }
+
+  const invoiceAction = async (payload: Record<string, unknown>) => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch('/api/admin', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      })
+      const d = await res.json()
+      setActionMsg(d.success ? 'Invoice saved' : 'Invoice failed: ' + (d.error || res.statusText))
+      if (d.success) loadAll()
+    } catch (e: any) {
+      setActionMsg('Invoice failed: ' + (e?.message || 'network error'))
+    }
+    setTimeout(() => setActionMsg(''), 4000)
   }
 
   const changePlan = async (userId: string, planId: string) => {
@@ -1152,12 +1175,17 @@ export default function AdminPage() {
             const groqTotal = Object.entries(byModel).filter(([m])=>isGroq(m)).reduce((s,[,d])=>s+d.costUsd,0)
             const anthropicTotal = Object.entries(byModel).filter(([m])=>!isGroq(m)).reduce((s,[,d])=>s+d.costUsd,0)
 
+            const curMonth = new Date().toISOString().slice(0,7)
+            const infraThisMonth = invoices.filter((i:any)=>i.month===curMonth).reduce((a:number,i:any)=>a+Number(i.amount_usd||0),0)
+            const invFor = (prov:string) => invoices.find((i:any)=>i.month===curMonth && i.provider===prov)
+
             return <>
               {/* ── Summary KVs ── */}
               <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(130px,1fr))',gap:10,marginBottom:16}}>
                 {[
-                  {label:'This month (USD)',  value:'$'+(total).toFixed(4)},
-                  {label:'≈ GBP',             value:'£'+(total*0.79).toFixed(2)},
+                  {label:'AI API cost (month)',  value:'$'+(total).toFixed(4)},
+                  {label:'Infra invoiced (month)', value: infraThisMonth>0 ? '$'+infraThisMonth.toFixed(2) : 'not entered'},
+                  {label:'Total real spend',   value:'$'+(total+infraThisMonth).toFixed(2)},
                   {label:'Daily average',     value:'$'+dailyAvg.toFixed(3)},
                   {label:'30-day projection', value: monthlyProj !== null ? '$'+monthlyProj.toFixed(2) : '—'},
                   {label:'Input tokens',      value:((apiUsage?.totalInputTokens||0)/1000).toFixed(1)+'k'},
@@ -1277,13 +1305,42 @@ export default function AdminPage() {
                   {service:tc('admin.cost_supabase_service'),estimate:tc('admin.cost_supabase_estimate'),note:tc('admin.cost_supabase_note'),color:'#047857'},
                   {service:tc('admin.cost_vercel_service'),estimate:tc('admin.cost_vercel_estimate'),note:tc('admin.cost_vercel_note'),color:'#64748b'},
                   {service:tc('admin.cost_resend_service'),estimate:tc('admin.cost_resend_estimate'),note:tc('admin.cost_resend_note'),color:'#2563eb'},
-                ].map(({service,estimate,note,color})=>(
+                ].map((row)=>{
+                  const prov = row.service===tc('admin.cost_vercel_service') ? 'vercel' : row.service===tc('admin.cost_supabase_service') ? 'supabase' : ''
+                  const inv = prov ? invFor(prov) : undefined
+                  return inv ? {...row, estimate:'$'+Number(inv.amount_usd).toFixed(2)+' (actual)', note:inv.note || 'Entered from invoice'} : row
+                }).map(({service,estimate,note,color})=>(
                   <div key={service} style={{display:'flex',justifyContent:'space-between',padding:'12px 0',borderBottom:'1px solid var(--b)',flexWrap:'wrap',gap:8}}>
                     <div>
                       <div style={{fontWeight:600,fontSize:15,color}}>{service}</div>
                       <div style={{fontSize:13,color:'var(--tx3)',marginTop:2}}>{note}</div>
                     </div>
                     <div style={{fontSize:15,fontWeight:600,color:'var(--tx2)'}}>{estimate}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* ── Infrastructure invoices (real spend) ── */}
+              <div style={{padding:20,borderRadius:14,border:'1px solid var(--b)',background:'var(--sf)',marginBottom:16}}>
+                <div style={{fontSize:15,fontWeight:600,marginBottom:4}}>Infrastructure invoices</div>
+                <p style={{fontSize:14,color:'var(--tx3)',marginBottom:16}}>The AI cost above only counts Claude/Groq calls. Enter what Vercel and Supabase actually billed so total spend is real.</p>
+                <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>
+                  <input type="month" value={invForm.month} onChange={e=>setInvForm({...invForm,month:e.target.value})} style={{padding:'8px 10px',borderRadius:8,border:'1px solid var(--b)',background:'var(--bg)',color:'var(--tx)',fontSize:14}} />
+                  <select value={invForm.provider} onChange={e=>setInvForm({...invForm,provider:e.target.value})} style={{padding:'8px 10px',borderRadius:8,border:'1px solid var(--b)',background:'var(--bg)',color:'var(--tx)',fontSize:14}}>
+                    <option value="vercel">Vercel</option><option value="supabase">Supabase</option><option value="other">Other</option>
+                  </select>
+                  <input type="number" min="0" step="0.01" placeholder="Amount (USD)" value={invForm.amount} onChange={e=>setInvForm({...invForm,amount:e.target.value})} style={{padding:'8px 10px',borderRadius:8,border:'1px solid var(--b)',background:'var(--bg)',color:'var(--tx)',fontSize:14,width:140}} />
+                  <input type="text" placeholder="Note (optional)" value={invForm.note} onChange={e=>setInvForm({...invForm,note:e.target.value})} style={{padding:'8px 10px',borderRadius:8,border:'1px solid var(--b)',background:'var(--bg)',color:'var(--tx)',fontSize:14,flex:1,minWidth:140}} />
+                  <button disabled={!invForm.amount || !invForm.month} onClick={()=>{ invoiceAction({action:'save_invoice',month:invForm.month,provider:invForm.provider,amountUsd:Number(invForm.amount),note:invForm.note}); setInvForm({...invForm,amount:'',note:''}) }} style={{padding:'8px 16px',borderRadius:8,border:'none',background:'#6366F1',color:'#fff',fontSize:14,fontWeight:600,cursor:'pointer',opacity:(!invForm.amount||!invForm.month)?.5:1}}>Save</button>
+                </div>
+                {invoices.length===0 && <div style={{fontSize:14,color:'var(--tx3)'}}>No invoices entered yet.</div>}
+                {invoices.map((i:any)=>(
+                  <div key={i.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'10px 0',borderBottom:'1px solid var(--b)',gap:8,flexWrap:'wrap'}}>
+                    <div style={{fontSize:14}}><b style={{textTransform:'capitalize'}}>{i.provider}</b> · {i.month}{i.note ? <span style={{color:'var(--tx3)'}}> — {i.note}</span> : null}</div>
+                    <div style={{display:'flex',gap:12,alignItems:'center'}}>
+                      <span style={{fontSize:15,fontWeight:600}}>${Number(i.amount_usd).toFixed(2)}</span>
+                      <button onClick={()=>{ if (confirm('Delete this invoice entry?')) invoiceAction({action:'delete_invoice',id:i.id}) }} style={{fontSize:13,border:'none',background:'none',color:'#dc2626',cursor:'pointer'}}>Delete</button>
+                    </div>
                   </div>
                 ))}
               </div>

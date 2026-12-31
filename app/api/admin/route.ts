@@ -339,10 +339,19 @@ export async function GET(request: NextRequest) {
       steps: FUNNEL_STEPS.map(event => ({ event, users: usersByEvent[event]?.size || 0 })),
     }
 
+    // Real platform invoices (Vercel/Supabase), entered by an admin — migration
+    // 20261230000001_platform_invoices.sql. Errors in isolation so Costs degrades gracefully.
+    const { data: invoiceRows, error: invoiceError } = await supabase
+      .from('platform_invoices')
+      .select('id, month, provider, amount_usd, note')
+      .order('month', { ascending: false })
+      .limit(60)
+    if (invoiceError) console.error('platform_invoices query error (migration applied?):', invoiceError)
+
     return NextResponse.json({
       stats, users, candidates, stripe: stripeData,
       xActivity: xActivity || [], agentContent: agentContent || [],
-      apiUsage, posFunnel,
+      apiUsage, posFunnel, platformInvoices: invoiceRows || [],
     })
   } catch (error) {
     console.error('Admin error:', error)
@@ -356,7 +365,29 @@ export async function POST(request: NextRequest) {
   if (!admin) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  const { action, userId, planId, seats } = await request.json()
+  const body = await request.json()
+  const { action, userId, planId, seats } = body
+
+  if (action === 'save_invoice') {
+    const month = String(body.month || '')
+    const provider = String(body.provider || '')
+    const amount = Number(body.amountUsd)
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return NextResponse.json({ success: false, error: 'Invalid month' })
+    if (!['vercel', 'supabase', 'other'].includes(provider)) return NextResponse.json({ success: false, error: 'Invalid provider' })
+    if (!Number.isFinite(amount) || amount < 0) return NextResponse.json({ success: false, error: 'Invalid amount' })
+    const note = body.note ? String(body.note).slice(0, 200) : null
+    const { error } = await supabase
+      .from('platform_invoices')
+      .upsert({ month, provider, amount_usd: amount, note, updated_at: new Date().toISOString() }, { onConflict: 'month,provider' })
+    if (error) return NextResponse.json({ success: false, error: error.message })
+    return NextResponse.json({ success: true })
+  }
+
+  if (action === 'delete_invoice') {
+    const { error } = await supabase.from('platform_invoices').delete().eq('id', String(body.id || ''))
+    if (error) return NextResponse.json({ success: false, error: error.message })
+    return NextResponse.json({ success: true })
+  }
 
   if (action === 'grant_pos') {
     const seatCount = Math.max(1, Number(seats) || 5)
