@@ -593,7 +593,7 @@ export default function CfoDashboard({ onAsk: onAskProp, readOnly = false }: Pro
       {/* ─── INVENTORY VIEW ─── */}
       {subTab === 'inventory' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <InventoryFinance onAsk={onAsk} />
+          <InventoryFinance onAsk={onAsk} segment={segment.key} factoryId={segment.factoryId} />
         </div>
       )}
 

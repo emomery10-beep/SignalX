@@ -50,6 +50,8 @@ interface CategoryBreakdown {
 
 interface Props {
   onAsk?: (prompt: string) => void
+  segment?: 'all' | 'retail' | 'factory'
+  factoryId?: string | null
 }
 
 const SOURCE_COLORS: Record<string, string> = {
@@ -64,7 +66,7 @@ function fmt(n: number, sym: string): string {
   return `${sym}${Math.round(n).toLocaleString()}`
 }
 
-export default function InventoryFinance({ onAsk }: Props) {
+export default function InventoryFinance({ onAsk, segment, factoryId }: Props) {
   const { tc } = useLang()
   const [products, setProducts] = useState<Product[]>([])
   const [summary, setSummary] = useState<Summary | null>(null)
@@ -79,7 +81,9 @@ export default function InventoryFinance({ onAsk }: Props) {
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch('/api/cfo/inventory')
+    setLoading(true)
+    const qs = (segment && segment !== 'all' ? `?segment=${segment}` : '') + (factoryId ? `${segment && segment !== 'all' ? '&' : '?'}factory=${encodeURIComponent(factoryId)}` : '')
+    fetch('/api/cfo/inventory' + qs)
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (!data) return
@@ -91,7 +95,7 @@ export default function InventoryFinance({ onAsk }: Props) {
       })
       .catch(() => {})
       .finally(() => setLoading(false))
-  }, [])
+  }, [segment, factoryId])
 
   if (loading) {
     return (

@@ -22,18 +22,25 @@ export async function GET(req: NextRequest) {
 
   const { currencySymbol: sym } = await getUserLocale(supabase, ownerId, isOwner ? ((user.user_metadata as { phone?: string } | undefined)?.phone || user.phone) : undefined)
 
+  // Same segment switch as the rest of the CFO page: all | retail | factory (+ optional factory branch).
+  const segParam = req.nextUrl.searchParams.get('segment')
+  const segment: 'all' | 'retail' | 'factory' = segParam === 'retail' || segParam === 'factory' ? segParam : 'all'
+  const factoryId = req.nextUrl.searchParams.get('factory')
+
   const since30 = new Date(Date.now() - 30 * 86400000)
   const since30Date = since30.toISOString().slice(0, 10)
 
   // Fetch from both sources in parallel
-  const [{ data: posProducts }, { data: unifiedProducts }, { data: posSales30 }] = await Promise.all([
+  const [{ data: allPosRows }, { data: unifiedProducts }, { data: posSales30 }] = await Promise.all([
     // POS inventory (the actual table is called 'inventory', not 'pos_products')
     supabase
       .from('inventory')
       .select('id, name, category, sale_price, cost_price, stock_qty, low_stock_threshold, sku, supplier, active, sector, location_id, item_role, unit')
       .eq('owner_id', ownerId)
-      .eq('active', true)
-      .limit(500),
+      // Factory stock rows are written by the factory stock sync and are not "listed for sale", so
+      // they can be flagged inactive while still holding real stock — always include them here.
+      .or('active.eq.true,sector.eq.factory')
+      .limit(1000),
 
     // Ecommerce products from unified_data — get latest stock info per product
     // We group by product_name to get aggregate data
@@ -52,6 +59,13 @@ export async function GET(req: NextRequest) {
       .gte('pos_transactions.created_at', since30.toISOString())
       .limit(10000),
   ])
+
+  const isFactoryRow = (r: any) => r.sector === 'factory'
+  const posProducts = (allPosRows || []).filter((r: any) => {
+    if (segment === 'factory') return isFactoryRow(r) && (!factoryId || r.location_id === factoryId || r.location_id == null)
+    if (segment === 'retail') return !isFactoryRow(r) && r.active
+    return isFactoryRow(r) || r.active
+  })
 
   const posSoldById = new Map<string, number>()
   for (const it of (posSales30 || []) as any[]) {
@@ -129,7 +143,7 @@ export async function GET(req: NextRequest) {
     rowCount: number
   }>()
 
-  for (const r of unifiedProducts || []) {
+  for (const r of (segment === 'factory' ? [] : unifiedProducts || [])) {
     const name = r.product_name || 'Unknown'
     const source = r.source_type || 'unknown'
     // POS sales already reach us via pos_items above (real stock + cost from `inventory`).
