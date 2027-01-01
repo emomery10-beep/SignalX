@@ -5,9 +5,12 @@
 // ============================================================
 
 // ── Intent detection ──────────────────────────────────────────
+// "sell in december" / "sell in the last 30 days" / "sell in 2026" is a sales-history question, not an
+// export one — the bare `sell in <word>` patterns below used to hijack every such question.
+const NOT_A_PLACE = '(?!(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|the|this|last|past|total|each|every|one|a|an|my|our|store|shop|bulk|cash|credit|total|today|yesterday|week|month|year|quarter|q[1-4])\\b)'
 const EXPORT_PATTERNS = [
   /export (to|market|markets|opportunit)/i,
-  /sell (abroad|overseas|internationally|in [a-z]+)/i,
+  new RegExp('sell (abroad|overseas|internationally|in ' + NOT_A_PLACE + '[a-z]+)', 'i'),
   /which (market|country|countries|region)/i,
   /best market(s)? for/i,
   /expand (to|into|overseas|internationally)/i,
@@ -16,8 +19,8 @@ const EXPORT_PATTERNS = [
   /duty (rate|for|on)/i,
   /import duty/i,
   /ship(ping)? to [a-z]+/i,
-  /sell in [a-z]+/i,
-  /market in [a-z]+/i,
+  new RegExp('sell in ' + NOT_A_PLACE + '[a-z]+', 'i'),
+  new RegExp('market in ' + NOT_A_PLACE + '[a-z]+', 'i'),
   /africa|nigeria|kenya|ghana|egypt/i,
   /gulf|uae|dubai|saudi/i,
   /germany|france|netherlands|europe/i,
