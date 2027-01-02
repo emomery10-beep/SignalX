@@ -939,7 +939,7 @@
   "poui_toast_need_qty": "Enter what arrived",
   "poui_toast_receive_err": "Could not receive stock",
   "poui_toast_received": "Stock received — inventory updated",
-  "setup_banner_title": "Your shop is set up free — activate to start selling",
+  "setup_banner_title": "You've used your free sales — activate to keep selling",
   "setup_banner_body": "Add your products, staff and branches now. When you're ready for your first sale, activate your till.",
   "setup_banner_cta": "Activate to sell →",
   "staff_filtered_branch": "Showing {shown} of {total} staff · {branch}",
@@ -1142,5 +1142,7 @@
   "fb_none_in_period": "None in this period.",
   "fb_loading": "Loading…",
   "fb_load_failed": "Couldn’t load this material. Please try again.",
-  "fb_back": "Back"
+  "fb_back": "Back",
+  "free_banner_title": "{n} of {cap} free sales left",
+  "free_banner_body": "Your first {cap} sales are free — no card needed. Start selling now, activate when you're ready to keep going."
 }

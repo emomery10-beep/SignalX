@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { STAFF_TOKEN_HEADER, verifyStaffToken, staffTokenRequired, pinStamp } from '@/lib/pos-staff-token'
 import { getCallerContext } from '@/lib/team-auth'
-import { posTrialLapsed } from '@/lib/pos-entitlement'
+import { posTrialLapsed, posFreeSalesUsed, POS_FREE_SALES_CAP } from '@/lib/pos-entitlement'
 
 // All valid POS staff roles in hierarchy order (highest → lowest).
 // accountant/auditor are delegated web-session roles (never PIN-authenticate)
@@ -104,6 +104,37 @@ export async function posEntitled(ownerId: string): Promise<boolean> {
     .maybeSingle()
   if (!data?.pos_enabled) return false
   return !(await posTrialLapsed(service, ownerId))
+}
+
+export interface PosSellStatus {
+  /** May this owner record a sale right now? */
+  allowed: boolean
+  /** Paid / live-trial owner — the free-sales cap does not apply. */
+  entitled: boolean
+  cap: number
+  used: number
+  /** Free sales left. 0 for entitled owners is meaningless — check `entitled` first. */
+  remaining: number
+}
+
+/**
+ * Whether this owner may record a SALE: paid owners always can; everyone else
+ * gets POS_FREE_SALES_CAP free sales, then the till locks (402 pos_not_active).
+ *
+ * Only the sale-recording route uses this. Card charging (payment/charge) and
+ * staff provisioning stay on posEntitled() — card fees cost money, and seats
+ * are a paid feature. Fails closed: an unreadable count blocks selling.
+ */
+export async function posSellStatus(ownerId: string): Promise<PosSellStatus> {
+  if (await posEntitled(ownerId)) {
+    return { allowed: true, entitled: true, cap: POS_FREE_SALES_CAP, used: 0, remaining: POS_FREE_SALES_CAP }
+  }
+  const used = await posFreeSalesUsed(createServiceClient(), ownerId)
+  if (used === null) {
+    return { allowed: false, entitled: false, cap: POS_FREE_SALES_CAP, used: 0, remaining: 0 }
+  }
+  const remaining = Math.max(0, POS_FREE_SALES_CAP - used)
+  return { allowed: remaining > 0, entitled: false, cap: POS_FREE_SALES_CAP, used, remaining }
 }
 
 async function resolveDelegateLabel(

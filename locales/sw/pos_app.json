@@ -939,7 +939,7 @@
   "poui_toast_need_qty": "Weka kilichofika",
   "poui_toast_receive_err": "Imeshindwa kupokea bidhaa",
   "poui_toast_received": "Bidhaa zimepokewa — orodha imesasishwa",
-  "setup_banner_title": "Duka lako limeandaliwa bila malipo — washa ili kuanza kuuza",
+  "setup_banner_title": "Umetumia mauzo yako ya bure — washa ili uendelee kuuza",
   "setup_banner_body": "Ongeza bidhaa, wafanyakazi na matawi yako sasa. Ukiwa tayari kuuza mara ya kwanza, washa till yako.",
   "setup_banner_cta": "Washa ili kuuza →",
   "staff_filtered_branch": "Inaonyesha {shown} kati ya wafanyakazi {total} · {branch}",
@@ -1108,5 +1108,7 @@
   "sv_csv_price": "Bei ya kuuza",
   "sv_csv_value_cost": "Thamani kwa gharama",
   "sv_csv_value_retail": "Thamani kwa bei ya kuuza",
-  "sv_truncated": "Bidhaa 200 za kwanza tu ndizo zimepakiwa hapa, kwa hiyo thamani halisi inaweza kuwa juu zaidi."
+  "sv_truncated": "Bidhaa 200 za kwanza tu ndizo zimepakiwa hapa, kwa hiyo thamani halisi inaweza kuwa juu zaidi.",
+  "free_banner_title": "Mauzo {n} kati ya {cap} ya bure yamebaki",
+  "free_banner_body": "Mauzo yako {cap} ya kwanza ni ya bure — hakuna kadi inayohitajika. Anza kuuza sasa, washa unapotaka kuendelea."
 }

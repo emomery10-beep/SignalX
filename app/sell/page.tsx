@@ -75,6 +75,8 @@ export default function SellPage() {
   // The free trial is closed: setup is free, activation unlocks selling. A 402
   // pos_not_active on checkout is the moment we ask for payment.
   const [notActive, setNotActive] = useState(false)
+  // Free-sales allowance (null = paid owner, or not loaded yet — show nothing).
+  const [freeSales, setFreeSales] = useState<{ cap: number; used: number; remaining: number } | null>(null)
   const [customerPhone, setCustomerPhone] = useState('')
   const [processing, setProcessing]     = useState(false)
   const [lastTxId, setLastTxId]         = useState('')
@@ -92,6 +94,10 @@ export default function SellPage() {
         setScreen('home')
         setLocked(isPosStaffLocked())
         loadTodayStats(s.owner_id, s.id)
+        fetch(`${API}/api/pos/free-sales`, { headers: { 'x-owner-id': s.owner_id, 'x-staff-id': s.id } })
+          .then(r => r.ok ? r.json() : null)
+          .then(d => { if (d && d.entitled === false) setFreeSales({ cap: d.cap, used: d.used, remaining: d.remaining }) })
+          .catch(() => { /* best-effort: the server gate still enforces the cap */ })
       } catch { /* invalid session, show login */ }
     }
     // Start capturing location so it's ready by checkout
@@ -327,6 +333,7 @@ export default function SellPage() {
       setProcessing(false)
       if (data.transaction_id) {
         setLastTxId(data.transaction_id)
+        if (data.free_sales) setFreeSales(data.free_sales)
         if (paymentType === 'cash') {
           setTodaySales(s => s + 1)
           setTodayRevenue(r => r + cartTotal)
@@ -338,6 +345,7 @@ export default function SellPage() {
         // activation prompt, not a generic error, so the owner can pay and
         // staff know exactly who to ask.
         setPaymentError(null)
+        if (data.free_sales) setFreeSales(data.free_sales)
         setNotActive(true)
         trackFunnelEvent('sell_blocked_not_active')
       } else if (!res.ok) {
@@ -493,6 +501,13 @@ export default function SellPage() {
         </div>
         <button onClick={() => { clearPosStaffSession(); setStaff(null); setScreen('login'); setLoginStep('email'); setLoginEmail(''); setLoginPin('') }} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #e5e2dc', background: 'transparent', fontSize: 10, cursor: 'pointer', color: '#6b6760' }}>{tc('pos_sell.sign_out')}</button>
       </div>
+
+      {/* Free-sales allowance — only while the owner hasn't paid yet */}
+      {freeSales && freeSales.remaining > 0 && (
+        <div style={{ margin: '12px 20px 0', padding: '10px 14px', borderRadius: 12, background: 'rgba(208,138,89,.1)', border: `1px solid ${ACC}`, fontSize: 12, fontWeight: 700, color: '#1a1916' }}>
+          🎁 {tc('pos_sell.free_left', { n: freeSales.remaining, cap: freeSales.cap })}
+        </div>
+      )}
 
       {/* Today's stats */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: '16px 20px' }}>
@@ -713,7 +728,7 @@ export default function SellPage() {
       <div style={{ padding: '16px 20px 40px', background: '#fff', borderTop: '1px solid #e5e2dc' }}>
         {notActive && (
           <div role="alert" style={{ marginBottom: 12, padding: '14px 16px', borderRadius: 12, background: 'rgba(208,138,89,.1)', border: `1.5px solid ${ACC}` }}>
-            <div style={{ fontSize: 14, fontWeight: 800, color: '#1a1916', marginBottom: 4 }}>🔒 {tc('pos_sell.not_active_title')}</div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: '#1a1916', marginBottom: 4 }}>🔒 {freeSales && freeSales.used >= freeSales.cap ? tc('pos_sell.free_used_title', { cap: freeSales.cap }) : tc('pos_sell.not_active_title')}</div>
             {staff && ['owner', 'manager'].includes(staff.role) ? (
               <>
                 <div style={{ fontSize: 12, color: '#6b6760', lineHeight: 1.5, marginBottom: 10 }}>{tc('pos_sell.not_active_owner')}</div>

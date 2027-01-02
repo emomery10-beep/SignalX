@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
-import { resolvePosOwner, resolvePosAuth, posEntitled } from '@/lib/pos-auth'
+import { resolvePosOwner, resolvePosAuth, posSellStatus } from '@/lib/pos-auth'
 
 // GET — fetch transactions with date/cashier/location filters
 export async function GET(req: NextRequest) {
@@ -51,11 +51,18 @@ export async function POST(req: NextRequest) {
   if (!auth) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 })
   const ownerId = auth.ownerId
 
-  // Selling requires an active POS subscription or trial. Reads stay open;
-  // setup routes (inventory, locations) intentionally stay open pre-payment.
-  if (!(await posEntitled(ownerId))) {
+  // Selling requires an active POS subscription or trial — OR unused free
+  // sales (POS_FREE_SALES_CAP per owner). Reads stay open; setup routes
+  // (inventory, locations) intentionally stay open pre-payment.
+  const sellStatus = await posSellStatus(ownerId)
+  if (!sellStatus.allowed) {
     return NextResponse.json(
-      { error: 'POS is not active — activate your till to start selling.', code: 'pos_not_active' },
+      {
+        error: 'POS is not active — activate your till to start selling.',
+        code: 'pos_not_active',
+        // Lets the till say "you used your 20 free sales" instead of a bare lock.
+        free_sales: { cap: sellStatus.cap, used: sellStatus.used, remaining: 0 },
+      },
       { status: 402 },
     )
   }
@@ -247,5 +254,9 @@ export async function POST(req: NextRequest) {
     total,
     // fix #17 — tell the frontend if any items were oversold so cashier can be informed
     oversold: oversold.length > 0 ? oversold : undefined,
+    // Only for owners still on the free allowance (this sale is already spent).
+    free_sales: sellStatus.entitled
+      ? undefined
+      : { cap: sellStatus.cap, used: sellStatus.used + 1, remaining: Math.max(0, sellStatus.remaining - 1) },
   })
 }

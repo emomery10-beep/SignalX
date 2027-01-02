@@ -33,6 +33,24 @@ export async function posHasPaid(service: SupabaseClient, ownerId: string): Prom
   return false
 }
 
+// Free-sales allowance: an owner who hasn't paid can record this many sales
+// before the till locks. Counts EVERY pos_transactions row for the owner
+// (refunded/voided included) so refunding a sale can never hand back a free one.
+export const POS_FREE_SALES_CAP = 20
+
+/**
+ * How many sales this owner has recorded. Returns null on a read error so the
+ * caller can fail closed (block selling) rather than grant free sales.
+ */
+export async function posFreeSalesUsed(service: SupabaseClient, ownerId: string): Promise<number | null> {
+  const { count, error } = await service
+    .from('pos_transactions')
+    .select('id', { count: 'exact', head: true })
+    .eq('owner_id', ownerId)
+  if (error || count === null) return null
+  return count
+}
+
 /**
  * True when the owner has a POS trial row that has ended, was never
  * converted, and no payment exists. Fails OPEN on a read error (returns

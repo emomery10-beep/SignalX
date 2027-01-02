@@ -196,6 +196,8 @@ export default function POSPage() {
   const [loading, setLoading] = useState(true)
   const [currencySymbol, setCurrencySymbol] = useState('£')
   const [posEnabled, setPosEnabled] = useState<boolean | null>(null)
+  // Free-sales allowance left for an unpaid owner (null until loaded / paid).
+  const [freeSales, setFreeSales] = useState<{ cap: number; used: number; remaining: number } | null>(null)
   // Delegated accountant/auditor team members (see lib/pos-auth.ts
   // resolvePosAuditAccess) only ever get the Audit tab — resolved once from
   // the same /api/me/role endpoint Settings > Team already uses.
@@ -541,6 +543,12 @@ export default function POSPage() {
         .single()
       if (profile?.currency_symbol) setCurrencySymbol(profile.currency_symbol)
       setPosEnabled(profile?.pos_enabled ?? false)
+      if (!(profile?.pos_enabled ?? false)) {
+        fetch('/api/pos/free-sales')
+          .then(r => r.ok ? r.json() : null)
+          .then(d => { if (d && d.entitled === false) setFreeSales({ cap: d.cap, used: d.used, remaining: d.remaining }) })
+          .catch(() => { /* best-effort — the server gate is what enforces the cap */ })
+      }
       setSeatCount((profile as any)?.pos_seat_count ?? 0)
       setBusinessType((profile as any)?.business_type || '')
 
@@ -1345,8 +1353,8 @@ export default function POSPage() {
         {posEnabled === false && isPosPersona && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '14px 18px', borderRadius: 14, background: ACC_BG, border: `1px solid ${ACC_BORDER}`, marginBottom: 16 }}>
             <div style={{ flex: '1 1 260px' }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--tx)', marginBottom: 2 }}>{tc('pos_app.setup_banner_title')}</div>
-              <div style={{ fontSize: 13, color: 'var(--tx2)', lineHeight: 1.5 }}>{tc('pos_app.setup_banner_body')}</div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--tx)', marginBottom: 2 }}>{freeSales && freeSales.remaining > 0 ? tc('pos_app.free_banner_title', { n: freeSales.remaining, cap: freeSales.cap }) : tc('pos_app.setup_banner_title')}</div>
+              <div style={{ fontSize: 13, color: 'var(--tx2)', lineHeight: 1.5 }}>{freeSales && freeSales.remaining > 0 ? tc('pos_app.free_banner_body', { cap: freeSales.cap }) : tc('pos_app.setup_banner_body')}</div>
             </div>
             <a href="/pos/activate" onClick={() => trackFunnelEvent('paywall_activate_clicked', { businessType })} style={{ padding: '11px 22px', borderRadius: 12, background: ACC, color: '#fff', textDecoration: 'none', fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap' }}>
               {tc('pos_app.setup_banner_cta')}
