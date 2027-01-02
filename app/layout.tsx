@@ -5,6 +5,7 @@ import { LanguageProvider } from '@/components/LanguageProvider'
 import CookieConsent from '@/components/CookieConsent'
 import GoogleAnalytics from '@/components/GoogleAnalytics'
 import TikTokPixel from '@/components/TikTokPixel'
+import AttributionCapture from '@/components/AttributionCapture'
 import { DEFAULT_LOCALE } from '@/lib/i18n-locale'
 import { ThemeProvider } from 'next-themes'
 
@@ -112,6 +113,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className={`${sora.variable} ${dm.variable} ${mono.variable} ${instrumentSerif.variable} ${plusJakarta.variable}`}>
         <GoogleAnalytics measurementId="G-ELBCMBBMEC" />
         <TikTokPixel pixelId="D8UAH7JC77UER4V7P7PG" />
+        <AttributionCapture />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <LanguageProvider initialLang={DEFAULT_LOCALE}>
             {children}

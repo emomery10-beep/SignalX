@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { phoneToSyntheticEmail, isValidPin, pinToPassword, PHONE_PIN_MAX_ATTEMPTS, PHONE_PIN_LOCKOUT_MS } from '@/lib/phone-auth'
 import { countryFromPhone } from '@/lib/geo'
+import { ATTR_COOKIE, recordSignupAttribution } from '@/lib/signup-attribution'
 
 const RESET_CONTACT_MSG = 'Tap "Forgot PIN?" to reset it yourself via WhatsApp, or contact customer@askbiz.co if you need help.'
 
@@ -64,6 +65,8 @@ export async function POST(req: NextRequest) {
       const { error: identityError } = await db.from('phone_pin_identities').insert({ phone, user_id: data.user.id })
       if (identityError) console.error('[phone-pin] failed to record phone_pin_identities row:', identityError.message)
     }
+    // Which campaign/creator link brought this signup (best-effort, never blocks).
+    if (data.user) await recordSignupAttribution(db, data.user.id, req.cookies.get(ATTR_COOKIE)?.value)
     return NextResponse.json({ ok: true })
   }
 

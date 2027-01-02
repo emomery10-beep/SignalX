@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { createHash } from 'crypto'
 import { isActiveLocale } from '@/lib/i18n-locale'
+import { ATTR_COOKIE, recordSignupAttribution } from '@/lib/signup-attribution'
 
 // Cross-device language: on login, copy the user's saved profile preference into
 // the askbiz_lang cookie so the whole locale chain (middleware/layout/chat) picks
@@ -38,6 +39,7 @@ export async function GET(request: NextRequest) {
       const { data, error } = await supabase.auth.exchangeCodeForSession(code)
       if (!error && data.user) {
         await recordSignupIP(request, data.user.id, data.session?.access_token ? true : false)
+        await recordAttributionIfNew(request, data.user)
         const profile = await supabase.from('profiles').select('onboarded').eq('id', data.user.id).single()
         const isNew = !profile.data?.onboarded
         return syncLocaleCookie(NextResponse.redirect(`${origin}${isShopifyLink ? next : (isNew ? '/onboarding' : next)}`), supabase, data.user.id)
@@ -49,6 +51,7 @@ export async function GET(request: NextRequest) {
       const { data, error } = await supabase.auth.verifyOtp({ token_hash, type: type as 'email' | 'recovery' | 'invite' | 'magiclink' })
       if (!error && data.user) {
         await recordSignupIP(request, data.user.id, false)
+        await recordAttributionIfNew(request, data.user)
         const profile = await supabase.from('profiles').select('onboarded').eq('id', data.user.id).single()
         const isNew = !profile.data?.onboarded
         return syncLocaleCookie(NextResponse.redirect(`${origin}${isShopifyLink ? next : (isNew ? '/onboarding' : next)}`), supabase, data.user.id)
@@ -62,6 +65,14 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.redirect(`${origin}/signin?error=auth_failed`)
+}
+
+// Email / Google / magic-link signups: attribute only accounts created in the last
+// 10 minutes, so a returning user logging in with a stale cookie is never credited.
+async function recordAttributionIfNew(request: NextRequest, user: { id: string; created_at?: string }) {
+  const age = user.created_at ? Date.now() - new Date(user.created_at).getTime() : Infinity
+  if (age > 10 * 60 * 1000) return
+  await recordSignupAttribution(createServiceClient() as any, user.id, request.cookies.get(ATTR_COOKIE)?.value)
 }
 
 async function recordSignupIP(request: NextRequest, userId: string, isReturning: boolean) {
