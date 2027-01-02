@@ -328,12 +328,15 @@ export async function POST(request: NextRequest) {
     const customerId = 'customer' in obj ? obj.customer as string : null
     const userId = customerId ? await getUserId(customerId) : null
 
-    await supabase.from('billing_events').insert({
+    // supabase-js has no insert().onConflict(): use upsert with ignoreDuplicates so a
+    // row already written by a case above (same stripe_event_id) is skipped, not an error.
+    const { error: logErr } = await supabase.from('billing_events').upsert({
       user_id: userId,
       event_type: event.type,
       stripe_event_id: event.id,
       metadata: { type: event.type },
-    }).onConflict('stripe_event_id').ignore()
+    }, { onConflict: 'stripe_event_id', ignoreDuplicates: true })
+    if (logErr) console.error('billing_events log failed:', logErr.message)
 
   } catch (err) {
     console.error('Webhook error:', err)
