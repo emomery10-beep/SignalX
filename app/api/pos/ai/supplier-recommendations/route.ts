@@ -5,7 +5,7 @@ import { logUsage } from '@/lib/log-usage'
 import { getDailyCache, setDailyCache } from '@/lib/ai-daily-cache'
 
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'llama-3.3-70b-versatile'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 const ROUTE_KEY  = 'pos/supplier-recommendations'
 
 /**

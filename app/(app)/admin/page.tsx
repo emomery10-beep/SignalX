@@ -1155,8 +1155,10 @@ export default function AdminPage() {
             const days30 = Array.from({length:30},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(29-i));return d.toISOString().slice(0,10)})
             const dayMax = Math.max(...days30.map(d=>byDay[d]||0), 0.0001)
 
-            const isGroq = (m:string) => m.includes('llama') || m.includes('mixtral') || m.includes('whisper')
+            const isGroq = (m:string) => m.includes('llama') || m.includes('mixtral') || m.includes('whisper') || m.includes('qwen') || m.includes('gpt-oss')
             const modelLabel = (m:string) => {
+              if (m.includes('gpt-oss')) return 'GPT-OSS'
+              if (m.includes('qwen')) return 'Qwen 3.8'
               if (m.includes('llama-4-scout')) return 'Llama 4 Scout'
               if (m.includes('llama-3.3') || m.includes('llama-3-3')) return 'Llama 3.3'
               if (m.includes('llama-3')) return 'Llama 3'

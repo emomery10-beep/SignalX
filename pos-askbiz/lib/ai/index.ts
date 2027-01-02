@@ -337,7 +337,7 @@ export async function askOnce({ messages, systemPrompt, userId }: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+      model: 'qwen/qwen3.8-27b',
       max_tokens: 2000,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -347,7 +347,7 @@ export async function askOnce({ messages, systemPrompt, userId }: {
   })
   const _groqData = await _groqRes.json()
   const raw = _groqData.choices?.[0]?.message?.content || ''
-  logUsage({ route: 'askOnce', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: userId ?? null })
+  logUsage({ route: 'askOnce', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: userId ?? null })
 
   try {
     const clean = raw.replace(/```json|```/g, '').trim()

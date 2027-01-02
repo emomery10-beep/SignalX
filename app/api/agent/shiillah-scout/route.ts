@@ -8,7 +8,7 @@ export const runtime = 'nodejs'
 export const maxDuration = 800
 
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'llama-3.1-8b-instant'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 
 // Same proven Kenya micro-business topic pool Alice already covers in
 // English — Shiillah covers it again in native Swahili with a different

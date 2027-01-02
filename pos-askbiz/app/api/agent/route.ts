@@ -147,7 +147,7 @@ async function analyseNews(query: string, context: string, title: string, url: s
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+      model: 'qwen/qwen3.8-27b',
       max_tokens: 800,
       messages: [{
         role: 'user',
@@ -173,7 +173,7 @@ Return this exact JSON:
     }),
   })
   const _groqData = await _groqRes.json()
-  logUsage({ route: 'agent', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
+  logUsage({ route: 'agent', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
   const raw = _groqData.choices?.[0]?.message?.content || ''
   const clean = raw.replace(/```json|```/g, '').trim()
   try {
@@ -188,7 +188,7 @@ async function writeBlogPost(analysis: Record<string, string>, query: string, co
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+      model: 'qwen/qwen3.8-27b',
       max_tokens: 2000,
       messages: [{
         role: 'user',
@@ -234,7 +234,7 @@ Return this JSON structure:
     }),
   })
   const _groqData = await _groqRes.json()
-  logUsage({ route: 'agent', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
+  logUsage({ route: 'agent', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
   const raw = _groqData.choices?.[0]?.message?.content || ''
   const clean = raw.replace(/```json|```/g, '').trim()
   return JSON.parse(clean)
@@ -245,7 +245,7 @@ async function writeThread(analysis: Record<string, string>, article: { title: s
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+      model: 'qwen/qwen3.8-27b',
       max_tokens: 800,
       messages: [{
         role: 'user',
@@ -269,7 +269,7 @@ Return:
     }),
   })
   const _groqData = await _groqRes.json()
-  logUsage({ route: 'agent', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
+  logUsage({ route: 'agent', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
   const raw = _groqData.choices?.[0]?.message?.content || ''
   const clean = raw.replace(/```json|```/g, '').trim()
   return JSON.parse(clean)
@@ -280,7 +280,7 @@ async function writeSmartReplies(analysis: Record<string, string>, article: { ti
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+      model: 'qwen/qwen3.8-27b',
       max_tokens: 600,
       messages: [{
         role: 'user',
@@ -301,7 +301,7 @@ Return:
     }),
   })
   const _groqData = await _groqRes.json()
-  logUsage({ route: 'agent', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
+  logUsage({ route: 'agent', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
   const raw = _groqData.choices?.[0]?.message?.content || ''
   const clean = raw.replace(/```json|```/g, '').trim()
   return JSON.parse(clean)

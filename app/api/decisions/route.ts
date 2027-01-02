@@ -5,7 +5,7 @@ import { logUsage } from '@/lib/log-usage'
 export const runtime = 'nodejs'
 
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'llama-3.3-70b-versatile'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 
 // POST: log a new decision
 export async function POST(request: NextRequest) {

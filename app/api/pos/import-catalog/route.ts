@@ -30,7 +30,7 @@ export async function OPTIONS() {
 }
 
 const GROQ_VISION_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct'
+const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b'
 
 // Cap what one photo can produce — a defensive bound, not a real-list size.
 const MAX_ITEMS = 100

@@ -6,7 +6,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { logUsage } from '@/lib/log-usage'
 
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'llama-3.3-70b-versatile'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 
 interface MemoryFact {
   category: 'finance' | 'product' | 'operations' | 'market' | 'goal' | 'challenge' | 'context'

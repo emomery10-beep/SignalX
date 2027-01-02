@@ -134,14 +134,14 @@ Respond with ONLY valid JSON: {"improved":"one thing going well (max 12 words)",
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'qwen/qwen3.8-27b',
         max_tokens: 200,
         messages: [{ role: 'user', content: prompt }],
       }),
     })
     const _groqData = await _groqRes.json()
     const raw = _groqData.choices?.[0]?.message?.content?.trim() || ''
-    logUsage({ route: 'pos/restaurant/daily-brief', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId })
+    logUsage({ route: 'pos/restaurant/daily-brief', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId })
     const match = raw.match(/\{[\s\S]*\}/)
     if (match) {
       const parsed = JSON.parse(match[0])

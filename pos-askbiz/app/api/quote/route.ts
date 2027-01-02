@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
         body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
+          model: 'qwen/qwen3.8-27b',
           max_tokens: 500,
           messages: [
             { role: 'system', content: PARSE_SYSTEM_PROMPT },
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
       })
       const _groqData = await _groqRes.json()
       const raw = _groqData.choices?.[0]?.message?.content || ''
-      logUsage({ route: 'quote', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: user.id })
+      logUsage({ route: 'quote', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: user.id })
 
       let parsed
       try {

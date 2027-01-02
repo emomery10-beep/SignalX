@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const GROQ_VISION_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-    const GROQ_VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct'
+    const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b'
     const groqRes = await fetch(GROQ_VISION_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },

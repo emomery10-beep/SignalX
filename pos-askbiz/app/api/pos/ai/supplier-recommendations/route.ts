@@ -79,14 +79,14 @@ Keep it practical and actionable. Include real supplier types (e.g., "Beauty who
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'qwen/qwen3.8-27b',
         max_tokens: 1500,
         messages: [{ role: 'user', content: prompt }],
       }),
     })
     const _groqData = await _groqRes.json()
     const response = _groqData.choices?.[0]?.message?.content || 'Unable to generate recommendations'
-    logUsage({ route: 'pos/supplier-recommendations', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: ownerId })
+    logUsage({ route: 'pos/supplier-recommendations', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: ownerId })
 
     return NextResponse.json({
       response,

@@ -7,7 +7,7 @@ import { getDailyCache, setDailyCache } from '@/lib/ai-daily-cache'
 export const runtime = 'nodejs'
 export const maxDuration = 30
 
-const GROQ_MODEL = 'llama-3.3-70b-versatile'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
 const ROUTE_KEY  = 'cfo/ai-insight'
 

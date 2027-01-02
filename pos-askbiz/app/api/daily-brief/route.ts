@@ -141,7 +141,7 @@ async function generateBrief(userId: string, supabase: ReturnType<typeof createS
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'qwen/qwen3.8-27b',
         max_tokens: 400,
         messages: [{
           role: 'user',
@@ -161,7 +161,7 @@ Return exactly:
     })
     const _groqData = await _groqRes.json()
     const raw = _groqData.choices?.[0]?.message?.content || ''
-    logUsage({ route: 'daily-brief', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId })
+    logUsage({ route: 'daily-brief', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId })
     const parsed = JSON.parse(raw.replace(/```json|```/g, '').trim())
     brief = {
       ...brief,

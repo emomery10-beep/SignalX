@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const maxDuration = 800
 
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'llama-3.1-8b-instant'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 
 const SCOUT_QUERIES = [
   { query: 'quick WhatsApp tip Kenya duka owner stock tracking', cluster: 'Kenya Community Distribution', pillar: 'Duka & Retail' },

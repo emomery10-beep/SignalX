@@ -4,6 +4,11 @@ const MODEL_PRICING: Record<string, { input: number; output: number }> = {
   haiku:        { input: 0.80,  output: 4.0   },
   sonnet:       { input: 3.0,   output: 15.0  },
   // Groq models
+  // Groq's current models. NOTE: rates below are approximate (qwen3.8 uses qwen3-32b's published rate as a stand-in) —
+  // verify against console.groq.com/docs/pricing; api_usage cost for these models is only as accurate as this table.
+  'openai/gpt-oss-120b':                          { input: 0.15, output: 0.60 },
+  'openai/gpt-oss-20b':                           { input: 0.075, output: 0.30 },
+  'qwen/qwen3.8-27b':                             { input: 0.29, output: 0.59 },
   'llama-3.3-70b-versatile':                     { input: 0.59, output: 0.79 },
   'meta-llama/llama-4-scout-17b-16e-instruct':   { input: 0.11, output: 0.34 },
 }

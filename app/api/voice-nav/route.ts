@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
   let parsed: { route?: unknown; language?: unknown; confirmation?: unknown; confidence?: unknown }
   try {
     const completion = await groq.chat.completions.create({
-      model: 'llama-3.1-8b-instant',
+      model: 'qwen/qwen3.8-27b',
       messages: [
         { role: 'system', content: buildSystemPrompt() },
         { role: 'user', content: cleanTranscript },

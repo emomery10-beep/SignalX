@@ -15,7 +15,7 @@ export const runtime = 'nodejs'
 export const maxDuration = 30
 
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'llama-3.3-70b-versatile'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 
 const PARSE_SYSTEM_PROMPT = `You extract parcel shipping details from natural language.
 Return ONLY valid JSON, no markdown, no explanation, no extra text.

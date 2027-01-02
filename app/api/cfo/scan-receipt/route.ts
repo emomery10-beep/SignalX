@@ -6,7 +6,7 @@ function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status })
 }
 
-const GROQ_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
 
 // POST — scan receipt image via Groq vision, extract expense fields

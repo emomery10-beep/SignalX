@@ -295,7 +295,7 @@ async function processUser(service: ReturnType<typeof createServiceClient>, prof
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'qwen/qwen3.8-27b',
         max_tokens: 256,
         messages: [{
           role: 'user',
@@ -314,7 +314,7 @@ Reply ONLY with JSON: {"improved":"...","worsened":"...","action":"...","health_
       }),
     })
     const _groqData = await _groqRes.json()
-    logUsage({ route: 'cron/restaurant-brief', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId })
+    logUsage({ route: 'cron/restaurant-brief', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId })
     const _groqText = _groqData.choices?.[0]?.message?.content || ''
     const match = _groqText.match(/\{[^{}]+\}/)
     if (match) brief = { ...brief, ...JSON.parse(match[0]) }

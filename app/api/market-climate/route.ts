@@ -25,7 +25,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'llama-3.3-70b-versatile'
+const GROQ_MODEL = 'qwen/qwen3.8-27b'
 
 // Billing / SaaS metadata terms that must never appear as market signals or product sourcing prompts
 const SERVICE_NOISE = ['subscription', 'invoice', 'charge', 'payment', 'fee', 'refund', 'credit', 'trial', 'plan', 'seat', 'license', 'renewal', 'setup', 'onboarding', 'consulting', 'support', 'maintenance', 'hosting', 'saas', 'addon', 'add-on', 'upgrade', 'downgrade']

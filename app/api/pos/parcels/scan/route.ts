@@ -3,7 +3,7 @@ import { resolvePosAuth } from '@/lib/pos-auth'
 import { logUsage } from '@/lib/log-usage'
 
 const GROQ_VISION_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct'
+const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30

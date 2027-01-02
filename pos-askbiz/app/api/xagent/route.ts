@@ -173,14 +173,14 @@ export async function POST(request: NextRequest) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
             body: JSON.stringify({
-              model: 'llama-3.3-70b-versatile',
+              model: 'qwen/qwen3.8-27b',
               max_tokens: 300,
               messages: [{ role: 'user', content: buildOriginalPostPrompt(query, angle) }],
             }),
           })
           const _groqData = await _groqRes.json()
           const post = _groqData.choices?.[0]?.message?.content?.trim() || ''
-          logUsage({ route: 'xagent', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
+          logUsage({ route: 'xagent', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
           if (post) originalPosts.push({ topic: query, post: post.length > 255 ? post.slice(0, 252) + '...' : post })
         } catch (err: any) {
           console.error('[xagent] Groq error generating post:', JSON.stringify(err))
@@ -272,7 +272,7 @@ export async function POST(request: NextRequest) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
         body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
+          model: 'qwen/qwen3.8-27b',
           max_tokens: 300,
           messages: [{
             role: 'user',
@@ -282,7 +282,7 @@ export async function POST(request: NextRequest) {
       })
       const _groqData = await _groqRes.json()
       const reply = _groqData.choices?.[0]?.message?.content?.trim() || ''
-      logUsage({ route: 'xagent', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
+      logUsage({ route: 'xagent', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId: null })
       return safeJson({ reply: reply.length > 255 ? reply.slice(0, 252) + '...' : reply })
     }
 

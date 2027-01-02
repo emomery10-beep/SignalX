@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (!front) return NextResponse.json({ error: 'front image required' }, { status: 400 })
 
   const GROQ_VISION_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-  const GROQ_VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct'
+  const GROQ_VISION_MODEL = 'qwen/qwen3.8-27b'
 
   // Build the image content blocks — always include front, optionally include back
   const imageBlocks = [

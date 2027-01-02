@@ -46,7 +46,7 @@ Rules:
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'qwen/qwen3.8-27b',
         max_tokens: 512,
         messages: [
           { role: 'system', content: _systemPrompt },
@@ -59,7 +59,7 @@ Rules:
     })
     const _groqData = await _groqRes.json()
     const text = _groqData.choices?.[0]?.message?.content || ''
-    logUsage({ route: 'memory/extract', model: 'llama-3.3-70b-versatile', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId })
+    logUsage({ route: 'memory/extract', model: 'qwen/qwen3.8-27b', usage: { input_tokens: _groqData.usage?.prompt_tokens ?? 0, output_tokens: _groqData.usage?.completion_tokens ?? 0 }, userId })
     const match = text.match(/\[[\s\S]*\]/)
     if (!match) return
 
