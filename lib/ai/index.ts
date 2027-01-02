@@ -3,7 +3,10 @@ import { logUsage } from '@/lib/log-usage'
 import { LANG_ENGLISH_NAMES, type Lang } from '@/lib/i18n'
 
 const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'llama-3.3-70b-versatile'
+// Groq retired the Llama models we used (404 model_not_found). The org allow-list (console.groq.com → Limits)
+// must include these. First is tried first; the next is a fallback if it errors.
+const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
+const GROQ_MODEL = GROQ_MODELS[0]
 
 export interface AIResult {
   insight_header?: string
@@ -316,23 +319,65 @@ export async function askOnce({ messages, systemPrompt, userId }: {
   systemPrompt: string
   userId?: string | null
 }): Promise<AIResult> {
-  const groqRes = await fetch(GROQ_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-    body: JSON.stringify({
-      model: GROQ_MODEL,
-      max_tokens: 2000,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        ...messages.slice(-14),
-      ],
-    }),
-  })
-  const groqData = await groqRes.json()
+  let raw = ''
+  let usedModel = GROQ_MODEL
+  let lastError = ''
+  let groqUsage: { prompt_tokens?: number; completion_tokens?: number } | undefined
+  for (const model of GROQ_MODELS) {
+    try {
+      const groqRes = await fetch(GROQ_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+        body: JSON.stringify({
+          model,
+          max_tokens: 4000, // gpt-oss is a reasoning model: reasoning tokens count against this
+          reasoning_effort: 'low',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...messages.slice(-14),
+          ],
+        }),
+      })
+      const groqData = await groqRes.json()
+      if (!groqRes.ok || groqData.error) {
+        lastError = `${model}: ${groqData?.error?.code || groqRes.status} ${groqData?.error?.message || ''}`.trim()
+        console.error('[askOnce] Groq error', lastError)
+        continue
+      }
+      const content = groqData.choices?.[0]?.message?.content || ''
+      if (!content.trim()) {
+        lastError = `${model}: empty completion (finish_reason ${groqData.choices?.[0]?.finish_reason})`
+        console.error('[askOnce]', lastError)
+        continue
+      }
+      raw = content
+      usedModel = model
+      groqUsage = groqData.usage
+      break
+    } catch (e) {
+      lastError = `${model}: ${e instanceof Error ? e.message : String(e)}`
+      console.error('[askOnce] Groq request failed', lastError)
+    }
+  }
 
-  logUsage({ route: 'chat', model: GROQ_MODEL, usage: { input_tokens: groqData.usage?.prompt_tokens || 0, output_tokens: groqData.usage?.completion_tokens || 0 }, userId })
+  if (!raw) {
+    // Never hand the UI an empty answer: say what happened so it is visible instead of a blank bubble.
+    return {
+      answer_text: "Sorry — I couldn't get an answer from the AI service just now. Please try again in a minute. If it keeps happening, the AI provider is unavailable or misconfigured.",
+      confidence: 'low',
+      chart_type: 'none',
+      chart_labels: [],
+      chart_values: [],
+      chart_label: '',
+      kpi_cards: [],
+      table_headers: [],
+      table_rows: [],
+      follow_up_suggestions: [],
+      scope_violation: false,
+    } as AIResult
+  }
 
-  const raw = groqData.choices?.[0]?.message?.content || ''
+  logUsage({ route: 'chat', model: usedModel, usage: { input_tokens: groqUsage?.prompt_tokens || 0, output_tokens: groqUsage?.completion_tokens || 0 }, userId })
 
   try {
     const clean = raw.replace(/```json|```/g, '').trim()
