@@ -12,6 +12,7 @@ import { detectSocialIntent, buildSocialResult } from '@/lib/ai/social-intellige
 import { COUNTRY_CURRENCY, CURRENCIES } from '@/lib/geo'
 import { resolveLocale } from '@/lib/i18n-locale'
 import { buildCfoSnapshot } from '@/lib/cfo-snapshot'
+import { investmentReturn } from '@/lib/investor-figures'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -556,7 +557,11 @@ export async function POST(request: NextRequest) {
     // covers product-level COGS, not general business outgoings (rent, vendor bills, etc.).
     // Negative lookbehind excludes "customer/client spend" — that's basket-size language, not
     // a business-expense question, and was previously hijacking it (e.g. "average customer spend").
-    const isExpenseQuestion = /\bexpense(s)?\b|\bspending\b|\boutgoing(s)?\b|\bhow much.*\b(pay|paid)\b|(?<!customer |customers |client |clients |shopper |shoppers |their )\b(spend|spent)\b/i.test(q)
+    const isInvestorQuestion = /\binvestor(s)?\b|\binvestment(s)?\b|\bshareholder(s)?\b|profit.?share|revenue.?share|\bdividend(s)?\b|\bequity\b/i.test(q)
+    const isBudgetQuestion = /\bbudget(s|ed)?\b/i.test(q)
+    // Profit / P&L / cash / margin questions are answered from the same CFO snapshot the Intelligence page uses,
+    // so the numbers in Ask and on the CFO tab always agree (operating expenses included).
+    const isFinanceQuestion = /\bprofit(s|able|ability)?\b|\bp\s?&\s?l\b|profit and loss|cash.?flow|\bmargin(s)?\b|net income|\brunway\b|\bburn rate\b|\bcogs\b|cost of goods|\bearn(ed|ings)?\b|\bmake (any )?money\b/i.test(q)
 
     // Additional real-feature intents — each queries a live table this route previously never
     // looked at, following the same "compute deterministically, don't let the LLM guess" pattern
@@ -569,7 +574,26 @@ export async function POST(request: NextRequest) {
     const isRestaurantOpsQuestion = /\bcovers?\b|dine.?in|takeaway|\bkitchen\b|\bwaiter(s)?\b|\bchef(s)?\b|food waste|wasted (food|ingredients)|menu item|table turn/i.test(q)
     const isRepairJobQuestion = /repair (job|ticket)|service (job|ticket)|device (repair|drop.?off)|turnaround time|fix(ed)? (a |the )?(phone|device|laptop)/i.test(q)
     const isLogisticsFleetQuestion = /\bmy (truck|trucks|fleet)\b|which driver|undelivered parcel|parcel(s)?\s+.*\b(undelivered|in transit|delivered|status)\b|route (efficiency|performance)/i.test(q)
-    const isFactoryQuestion = /\bfactory\b|production batch|\bbatch(es)?\b|\bwaybill(s)?\b|manufactur|production (yield|output)|\b(i|we) (have )?(produced|pressed|dispatched)\b|\bproduction\b|\byield\b|\bwastage\b|raw material|cost per (can|unit|jerrycan|litre|bottle)|\b(jerrycans?|copra|mtungi)\b|\bintake\b/i.test(q)
+    // Factory intent: also widen to "waste", "waste cake" and the mitungi/mtungi spellings, and carry the intent
+    // across a follow-up — "and how much waste was there last month" has no factory keyword of its own, but the
+    // turn before it did, and without that context the factory data was never loaded ("I don't have a figure").
+    const FACTORY_RE = /\bfactory\b|production batch|\bbatch(es)?\b|\bwaybill(s)?\b|manufactur|production (yield|output)|\b(i|we) (have )?(produced|pressed|dispatched)\b|\bproduction\b|\byield\b|\bwast(e|age)\b|\bwaste cake\b|raw material|\bsesame\b|\bseeds?\b|\b(bought|purchased|buy|buying)\b.{0,30}\b(seed|seeds|sesame|copra|material)\b|cost per (can|unit|jerrycan|litre|bottle)|\b(jerry ?cans?|copra|mi?tungi(s)?)\b|\bintake\b/i
+    const recentUserText = [...(messages || [])].filter((m: { role: string }) => m.role === 'user').slice(-3, -1).map((m: { content: string }) => String(m.content || '')).join(' ').toLowerCase()
+    // A question that names one of the owner's factory customers or suppliers ("how much did Bondeni pay me") has no
+    // factory keyword, but it is a factory-money question — match against the owner's party names (a handful of rows).
+    let factoryParties: { id: string; kind: string; name: string }[] = []
+    let partyHit = false
+    if (/\b(paid|pay|payment(s)?|owe[sd]?|debt|bought|buy|supplied|delivered|balance|credit|sold)\b/i.test(q)) {
+      const { data: pr } = await service.from('pos_factory_parties').select('id, kind, name').eq('owner_id', user.id).limit(200)
+      factoryParties = (pr || []) as any
+      const ql = q.replace(/[^a-z0-9 ]/g, ' ')
+      partyHit = factoryParties.some(pt => {
+        const nm = String(pt.name || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9 ]/g, ' ').trim()
+        return nm.length >= 3 && new RegExp('\\b' + nm.replace(/\s+/g, '\\s+') + '\\b').test(ql)
+      })
+    }
+    const isFactoryQuestion = partyHit || FACTORY_RE.test(q) || (recentUserText.length > 0 && FACTORY_RE.test(recentUserText) && /\b(how (much|many)|what|and|waste|wastage|last|this|total|produc|sold|sell|dispatch)/i.test(q))
+    const isExpenseQuestion = !isInvestorQuestion && !partyHit && !/\b(customer|client|supplier)s? .{0,20}\b(paid|pay)\b/i.test(q) && /\bexpense(s)?\b|\bspending\b|\boutgoing(s)?\b|\bhow much.*\b(pay|paid)\b|(?<!customer |customers |client |clients |shopper |shoppers |their )\b(spend|spent)\b/i.test(q)
     const isSalonQuestion = /\bsalon\b|\bappointment(s)?\b|\bbooking(s)?\b|\bstylist(s)?\b|no.?show|haircut|client visit/i.test(q)
     // Widened to cover direct-debit collection too — gocardless mandates/payments are
     // conceptually the same "is my money actually being collected?" question as the POS
@@ -631,7 +655,10 @@ export async function POST(request: NextRequest) {
       from = new Date(now); from.setDate(from.getDate() - 7); from.setHours(0,0,0,0)
       periodLabel = 'Last 7 days'
     } else if (/last\s*month|past\s*month/i.test(q)) {
-      from = new Date(now); from.setMonth(from.getMonth() - 1); from.setHours(0,0,0,0)
+      // "Last month" = the previous calendar month (on 2 Jan that is all of December). The old rolling
+      // now-minus-one-month window started on 2 Dec and silently dropped every record from 1 Dec.
+      from = new Date(now.getFullYear(), now.getMonth() - 1, 1); from.setHours(0,0,0,0)
+      to = new Date(now.getFullYear(), now.getMonth(), 0); to.setHours(23,59,59,999)
       periodLabel = 'Last month'
     } else if (/last\s*30\s*days/i.test(q)) {
       from = new Date(now); from.setDate(from.getDate() - 30); from.setHours(0,0,0,0)
@@ -666,7 +693,7 @@ export async function POST(request: NextRequest) {
       // 100→1000: `inv.length` is stated as fact ("Inventory (N products)" and per-branch counts
       // below) — a catalogue over 100 active SKUs would undercount both. The `.slice(0, 60)` that
       // actually builds the AI-facing text stays as-is; this only affects the underlying fetch.
-      service.from('inventory').select('name,stock_qty,low_stock_threshold,sale_price,cost_price,location_id').eq('owner_id', user.id).eq('active', true).order('stock_qty', { ascending: true }).limit(1000),
+      service.from('inventory').select('name,stock_qty,low_stock_threshold,sale_price,cost_price,location_id,sector').eq('owner_id', user.id).or(isFactoryQuestion ? 'active.eq.true,sector.eq.factory' : 'active.eq.true').order('stock_qty', { ascending: true }).limit(1000),
       service.from('pos_staff').select('name,role,active').eq('owner_id', user.id),
       // Top spenders — display-only, each row's total_spent is already its own complete
       // lifetime figure, so showing only the top 10 is correct by design, not truncation.
@@ -704,7 +731,8 @@ export async function POST(request: NextRequest) {
     ])
 
     const txs       = txRes.data || []
-    const inv       = invRes.data || []
+    // Factory stock rows are stored inactive, so they only come back for factory questions; tag them so they read as factory stock.
+    const inv       = ((invRes.data || []) as any[]).map((i: any) => i.sector === 'factory' ? { ...i, name: `${i.name} [factory stock]` } : i)
     const staffList = staffRes.data || []
     const customers = custRes.data || []
     const debtors   = debtorRes.data || []
@@ -1575,6 +1603,77 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Window shared by the CFO-snapshot blocks below. With no time word in the question ("Today's") the
+    // snapshot keeps its usual this-month view; any other window is passed through as an exact from/to range,
+    // so "last month" / "December" are answered for that period and not silently for the current month.
+    const usePeriod = periodLabel !== "Today's"
+    const snapLabel = usePeriod ? `for ${periodLabel}` : 'this month'
+    const snapParams = (segment: string) => {
+      const sp = new URLSearchParams({ period: 'this_month', segment })
+      if (usePeriod) {
+        sp.set('from', from.toISOString().slice(0, 10))
+        sp.set('to', to.toISOString().slice(0, 10))
+      }
+      return sp
+    }
+
+    // Profit / P&L / cash flow / margin / budget — straight from the CFO snapshot (same figures as the CFO tab),
+    // split retail vs factory, with operating expenses included in net profit.
+    if (isFinanceQuestion || isBudgetQuestion) {
+      try {
+        const snapUser = { id: user.id, user_metadata: (user as any).user_metadata, phone: (user as any).phone } as any
+        const [all, retail, fact, budgetRes] = await Promise.all([
+          buildCfoSnapshot({ supabase, ownerId: user.id, user, isOwner: true, params: snapParams('all') }) as Promise<any>,
+          buildCfoSnapshot({ supabase, ownerId: user.id, user, isOwner: true, params: snapParams('retail') }) as Promise<any>,
+          buildCfoSnapshot({ supabase, ownerId: user.id, user, isOwner: true, params: snapParams('factory') }) as Promise<any>,
+          service.from('cfo_budgets').select('revenue, cogs, fixed_costs, net_profit').eq('user_id', user.id).maybeSingle(),
+        ])
+        void snapUser
+        const sy = all?.currency_symbol || finalSymbol
+        const t = all?.totals
+        if (t) {
+          posContext += `\nBUSINESS FINANCIALS (${periodLabel === "Today's" ? 'this month' : periodLabel}) — from the CFO dashboard, so these match the CFO tab:\n`
+          posContext += `Combined: revenue ${sy}${t.revenue}, cost of goods ${sy}${t.cogs}, gross profit ${sy}${t.gross_profit} (${t.gross_margin_pct}%), operating expenses ${sy}${t.fixed_costs}, NET PROFIT ${sy}${t.net_profit} (${t.net_margin_pct}%).\n`
+          if (retail?.totals) posContext += `Retail only: revenue ${sy}${retail.totals.revenue}, gross profit ${sy}${retail.totals.gross_profit}, net profit ${sy}${retail.totals.net_profit}.\n`
+          if (fact?.totals) posContext += `Factory only: revenue ${sy}${fact.totals.revenue}, gross profit ${sy}${fact.totals.gross_profit}, net profit ${sy}${fact.totals.net_profit}.\n`
+          if (all.comparison) posContext += `Previous equal period: revenue ${sy}${all.comparison.revenue}, net profit ${sy}${all.comparison.net_profit}.\n`
+          if (all.cash) posContext += `Cash position: balance ${sy}${all.cash.balance ?? 'not recorded'}, average monthly running costs ${sy}${all.cash.monthly_fixed_total}, runway ${all.cash.runway_months ?? 'n/a'} months (${all.cash.runway_status || 'n/a'}).\n`
+          const pm = (all.pnl_monthly || []).slice(-6)
+          if (pm.length) posContext += `Last months: ${pm.map((m: any) => `${m.month} revenue ${sy}${Math.round(m.revenue || 0)}, net ${sy}${Math.round(m.net ?? ((m.revenue || 0) - (m.cogs || 0) - (m.fixed || 0)))}`).join('; ')}.\n`
+          if (all.data_quality?.truncated) posContext += `Note: some row queries hit their cap, so totals are a lower bound.\n`
+          posContext += `IMPORTANT: For profit, P&L, margin and cash questions state these exact figures. Net profit already has operating expenses deducted. Factory running costs (wages, electricity, supplies) are counted inside cost of goods, not in operating expenses, so operating expenses can legitimately be 0 for a factory-only business.\n`
+        }
+        const b: any = (budgetRes as any)?.data
+        if (isBudgetQuestion) {
+          if (b && t) {
+            posContext += `BUDGET (monthly targets set in the CFO Budget tab): revenue ${sy}${b.revenue}, cost of goods ${sy}${b.cogs}, operating expenses ${sy}${b.fixed_costs}, net profit ${sy}${b.net_profit}. Actuals ${periodLabel === "Today's" ? 'this month' : periodLabel}: revenue ${sy}${t.revenue}, cost of goods ${sy}${t.cogs}, operating expenses ${sy}${t.fixed_costs}, net profit ${sy}${t.net_profit}. Compare actual to budget line by line (only valid for a single-month window).\n`
+          } else {
+            posContext += `BUDGET: no budget has been set in the CFO Budget tab yet. Say so plainly and tell the user they can set one there.\n`
+          }
+        }
+      } catch (e) { console.error('chat finance snapshot failed:', e) }
+    }
+
+    // Investors — every deal with its worked-out return, payments made and what is still owed.
+    if (isInvestorQuestion) {
+      try {
+        const [{ data: invRows }, { data: payRows }] = await Promise.all([
+          service.from('investor_investments').select('*').eq('owner_id', user.id).order('created_at', { ascending: false }).limit(100),
+          service.from('investor_payments').select('investment_id, paid_at, amount').eq('owner_id', user.id).limit(2000),
+        ])
+        const todayStr = new Date().toISOString().slice(0, 10)
+        posContext += `\nINVESTORS (${(invRows || []).length} deal(s)):\n`
+        if (!invRows || invRows.length === 0) posContext += `No investor deals are recorded in the Investors tab.\n`
+        for (const r of (invRows || []) as any[]) {
+          const pays = ((payRows || []) as any[]).filter(x => x.investment_id === r.id).map(x => ({ paid_at: x.paid_at, amount: Number(x.amount) }))
+          const { result, figures } = await investmentReturn(service as any, user.id, { ...r, amount: Number(r.amount) }, pays, todayStr)
+          const sy = figures.currencySymbol || finalSymbol
+          posContext += `- ${r.investor_name || r.investor_email}: ${String(r.type).replace('_', ' ')}, invested ${sy}${result.invested} on ${r.invested_at} (${r.segment} scope, ${r.status}). Earned so far ${sy}${result.earned}, paid out ${sy}${result.received}, still owing ${sy}${result.owing}.${r.terms?.share_pct ? ` Share ${r.terms.share_pct}%.` : ''}\n`
+        }
+        posContext += `IMPORTANT: "Earned" accrues to the investor since the investment date; "paid out" is what was actually paid; "still owing" = earned minus paid. Use these exact figures.\n`
+      } catch (e) { console.error('chat investors failed:', e) }
+    }
+
     // Factory/manufacturing — batches, intake/output/wastage captures, dispatch waybills.
     // pos_factory_batches, pos_factory_captures and pos_factory_waybills are name-identical
     // between the root and pos-askbiz migration histories. The downtime/quality/shift tables
@@ -1661,11 +1760,11 @@ export async function POST(request: NextRequest) {
         try {
           const snap: any = await buildCfoSnapshot({
             supabase, ownerId: user.id, user, isOwner: true,
-            params: new URLSearchParams({ period: 'this_month', segment: 'factory' }),
+            params: snapParams('factory'),
           })
           if (snap?.totals && (snap.totals.revenue > 0 || snap.totals.cogs > 0 || snap.segment?.factory_stock_value > 0)) {
             const sy = snap.currency_symbol || ''
-            posContext += `Factory finances this month (priced dispatches only): revenue ${sy}${snap.totals.revenue}, production cost ${sy}${snap.totals.cogs}, gross profit ${sy}${snap.totals.gross_profit} (${snap.totals.gross_margin_pct}% margin). Stock value on hand ${sy}${snap.segment?.factory_stock_value ?? 0}.\n`
+            posContext += `Factory finances ${snapLabel} (priced dispatches only): revenue ${sy}${snap.totals.revenue}, production cost ${sy}${snap.totals.cogs}, gross profit ${sy}${snap.totals.gross_profit} (${snap.totals.gross_margin_pct}% margin). Stock value on hand ${sy}${snap.segment?.factory_stock_value ?? 0}.\n`
             if (snap.segment?.unpriced_dispatches > 0) posContext += `${snap.segment.unpriced_dispatches} dispatch(es) are still waiting for an approver to set a price and are not in revenue.\n`
             for (const f of (snap.factories || []).slice(0, 6)) posContext += `Factory: ${f.name} (${f.type || 'type not set'}).\n`
             // What each unit costs to make (and per product when the factory makes several), cash owed both ways,
@@ -1685,13 +1784,36 @@ export async function POST(request: NextRequest) {
               posContext += `\n`
             }
             if (fm && (fm.collected_in_period || fm.paid_out_in_period)) {
-              posContext += `Cash this month: ${sy}${fm.collected_in_period} collected from customers, ${sy}${fm.paid_out_in_period} paid to suppliers.\n`
+              posContext += `Cash ${snapLabel}: ${sy}${fm.collected_in_period} collected from customers, ${sy}${fm.paid_out_in_period} paid to suppliers.\n`
             }
             if (snap.segment?.factory_wastage_value) {
-              posContext += `Written off as wastage this month (at cost): ${sy}${snap.segment.factory_wastage_value}.\n`
+              posContext += `Written off as wastage ${snapLabel} (at cost): ${sy}${snap.segment.factory_wastage_value}.\n`
             }
           }
         } catch (e) { console.error('chat factory snapshot failed:', e) }
+        // Who paid the factory and who the factory paid, for the question's window (customers = money in, suppliers = money out).
+        try {
+          const { data: payRows } = await service.from('pos_factory_payments').select('party_id, direction, amount, paid_at, method').eq('owner_id', user.id)
+            .gte('paid_at', from.toISOString()).lte('paid_at', to.toISOString()).limit(5000)
+          if (factoryParties.length === 0) {
+            const { data: pr } = await service.from('pos_factory_parties').select('id, kind, name').eq('owner_id', user.id).limit(200)
+            factoryParties = (pr || []) as any
+          }
+          const nameOf = (id: string) => factoryParties.find(x => x.id === id)?.name || 'Unassigned'
+          const agg: Record<string, { in: number; out: number }> = {}
+          for (const pmt of (payRows || []) as any[]) {
+            const nm = nameOf(pmt.party_id)
+            agg[nm] = agg[nm] || { in: 0, out: 0 }
+            if (pmt.direction === 'in') agg[nm].in += Number(pmt.amount) || 0
+            else agg[nm].out += Number(pmt.amount) || 0
+          }
+          const totIn = Object.values(agg).reduce((a, v) => a + v.in, 0)
+          const totOut = Object.values(agg).reduce((a, v) => a + v.out, 0)
+          posContext += `Factory payments (${periodLabel}): ${(payRows || []).length} payment(s) — received from customers ${finalSymbol}${totIn.toFixed(0)}, paid to suppliers ${finalSymbol}${totOut.toFixed(0)}.\n`
+          const lines = Object.entries(agg).sort((a, b) => (b[1].in + b[1].out) - (a[1].in + a[1].out)).slice(0, 15)
+          if (lines.length) posContext += `By party: ${lines.map(([n, v]) => `${n}${v.in ? ` paid us ${finalSymbol}${v.in.toFixed(0)}` : ''}${v.out ? ` we paid ${finalSymbol}${v.out.toFixed(0)}` : ''}`).join('; ')}.\n`
+          if (factoryParties.length) posContext += `Factory customers: ${factoryParties.filter(x => x.kind === 'customer').map(x => x.name).join(', ') || 'none'}. Suppliers: ${factoryParties.filter(x => x.kind === 'supplier').map(x => x.name).join(', ') || 'none'}.\n`
+        } catch (e) { console.error('chat factory payments failed:', e) }
         if (waybills.length > 0) {
           posContext += `${waybills.length} dispatch waybill(s) totaling ${waybills.reduce((s: number, w: any) => s + (Number(w.quantity) || 0), 0)} units.\n`
         }
