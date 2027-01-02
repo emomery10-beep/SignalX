@@ -439,6 +439,18 @@ export const VALID_ROUTES: VoiceRoute[] = [
     },
   },
   {
+    path: "/investor",
+    label: "Investor",
+    description: {
+      en: "Go to the Investor page",
+      fr: "Go to the Investor page",
+      es: "Go to the Investor page",
+      nl: "Go to the Investor page",
+      de: "Go to the Investor page",
+      sw: "Go to the Investor page",
+    },
+  },
+  {
     path: "/my-business",
     label: "My Business",
     description: {
